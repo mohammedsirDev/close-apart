@@ -223,11 +223,38 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
     };
   }, [mode, booth, rightUrls, filter, theme, sprockets, nameB, cityB]);
 
-  const handleSaveOrShare = async () => {
+  const handleDownloadPhoto = async () => {
     const canvas = stripCanvasRef.current;
     if (!canvas || !booth) return;
     setSaving(true);
     setSharedFeedback(null);
+    setRenderError(null);
+    try {
+      const blob = await canvasToPngBlob(canvas);
+      const fileName = `close-apart-${booth.id}.png`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setSharedFeedback('Downloaded');
+    } catch {
+      setRenderError('Could not download image. Try taking a screenshot as a backup.');
+    } finally {
+      setSaving(false);
+      window.setTimeout(() => setSharedFeedback(null), 2600);
+    }
+  };
+
+  const handleShareStrip = async () => {
+    const canvas = stripCanvasRef.current;
+    if (!canvas || !booth) return;
+    setSaving(true);
+    setSharedFeedback(null);
+    setRenderError(null);
     try {
       const blob = await canvasToPngBlob(canvas);
       const fileName = `close-apart-${booth.id}.png`;
@@ -251,17 +278,10 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
         }
       }
 
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-      setSharedFeedback('Saved PNG');
+      // Fallback directly to downloading the photo if share isn't supported for files
+      await handleDownloadPhoto();
     } catch {
-      setRenderError('Could not export image. Try taking a screenshot as a backup.');
+      setRenderError('Could not share image. Use Download Photo instead.');
     } finally {
       setSaving(false);
       window.setTimeout(() => setSharedFeedback(null), 2600);
@@ -538,32 +558,50 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
             </div>
           </div>
 
-          {/* Save / Share Primary Action */}
-          <button
-            type="button"
-            disabled={saving || rendering}
-            onClick={() => void handleSaveOrShare()}
-            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#FAF6EE] px-5 py-3 text-sm font-semibold text-[#0C0C0B] transition-colors hover:bg-[#E8D5B7] disabled:opacity-50"
-          >
-            {saving ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : sharedFeedback ? (
-              <>
-                <Check className="h-4 w-4" aria-hidden="true" />
-                {sharedFeedback}
-              </>
-            ) : typeof navigator !== 'undefined' && 'share' in navigator ? (
-              <>
-                <Share2 className="h-4 w-4" aria-hidden="true" />
-                Save or Share Strip
-              </>
-            ) : (
-              <>
-                <Download className="h-4 w-4" aria-hidden="true" />
-                Download Strip PNG
-              </>
+          {/* Primary Download Photo + optional Share actions */}
+          <div className="flex flex-col gap-2.5 sm:flex-row">
+            <button
+              type="button"
+              disabled={saving || rendering}
+              onClick={() => void handleDownloadPhoto()}
+              className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#FAF6EE] px-5 py-3 text-sm font-semibold text-[#0C0C0B] transition-colors hover:bg-[#E8D5B7] disabled:opacity-50"
+            >
+              {saving ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : sharedFeedback === 'Downloaded' ? (
+                <>
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                  Photo Saved
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  Download Photo
+                </>
+              )}
+            </button>
+
+            {typeof navigator !== 'undefined' && 'share' in navigator && (
+              <button
+                type="button"
+                disabled={saving || rendering}
+                onClick={() => void handleShareStrip()}
+                className="flex min-h-[52px] items-center justify-center gap-2 rounded-xl border border-[#FAF6EE]/20 bg-[#0C0C0B] px-5 py-3 text-sm font-medium text-[#FAF6EE] transition-colors hover:border-[#E8D5B7] hover:text-[#E8D5B7] disabled:opacity-50 sm:w-auto"
+              >
+                {sharedFeedback === 'Shared' ? (
+                  <>
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                    Shared
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="h-4 w-4" aria-hidden="true" />
+                    Share
+                  </>
+                )}
+              </button>
             )}
-          </button>
+          </div>
 
           {/* Delete immediately */}
           <div className="border-t border-[#FAF6EE]/10 pt-4">
