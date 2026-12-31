@@ -10,6 +10,7 @@ import {
   getBoothFile,
   getBoothFileUrl,
   getStorageMode,
+  isEphemeralStorage,
   isValidBoothId,
   isValidFileName,
   putBoothFile,
@@ -481,6 +482,7 @@ export function createApiApp() {
           id,
           sharePath: `/s/${id}`,
           storageMode: getStorageMode(),
+          ephemeral: isEphemeralStorage(),
         });
       } catch (err) {
         console.error('Error creating booth:', err);
@@ -500,7 +502,11 @@ export function createApiApp() {
 
       const dataFile = await getBoothFile(id, 'data.json');
       if (!dataFile) {
-        res.status(404).json({ error: 'This photo booth strip does not exist or has been deleted.' });
+        res.status(404).json({
+          error: isEphemeralStorage()
+            ? 'Cloud storage is not connected on this server yet, so temporary links vanish after you send them. Connect Vercel Blob (free, no card needed) or Cloudflare R2 in Vercel and redeploy.'
+            : 'This photo booth strip does not exist or has been deleted.',
+        });
         return;
       }
 

@@ -14,6 +14,7 @@ import {
   PutObjectCommand,
   S3Client
 } from "@aws-sdk/client-s3";
+import { del, get, list, put } from "@vercel/blob";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -33,22 +34,50 @@ var MIME_BY_FILE = {
   "sound4.wav": "audio/wav"
 };
 var cachedS3Client = null;
+function getR2Config() {
+  const endpoint = process.env.R2_ENDPOINT?.trim().replace(/\/+$/, "") || "";
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim() || "";
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim() || "";
+  const bucket = process.env.R2_BUCKET?.trim() || "";
+  const publicUrl = process.env.R2_PUBLIC_URL?.trim().replace(/\/+$/, "") || "";
+  return { endpoint, accessKeyId, secretAccessKey, bucket, publicUrl };
+}
+function getBlobToken() {
+  return process.env.BLOB_READ_WRITE_TOKEN?.trim() || "";
+}
+var cachedBlobAccess = null;
+function getConfiguredBlobAccess() {
+  if (cachedBlobAccess) return cachedBlobAccess;
+  return process.env.BLOB_ACCESS?.trim().toLowerCase() === "private" ? "private" : "public";
+}
+function isBlobAccessMismatch(err) {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /public access.*private|private access.*public|access.*does not match/i.test(msg);
+}
+function isBlobConfigured() {
+  return Boolean(getBlobToken());
+}
 function isR2Configured() {
-  return Boolean(
-    process.env.R2_ENDPOINT && process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY && process.env.R2_BUCKET
-  );
+  const cfg = getR2Config();
+  return Boolean(cfg.endpoint && cfg.accessKeyId && cfg.secretAccessKey && cfg.bucket);
+}
+function isEphemeralStorage() {
+  return Boolean(process.env.VERCEL) && !isR2Configured() && !isBlobConfigured();
 }
 function getStorageMode() {
-  return isR2Configured() ? "r2" : "local";
+  if (isR2Configured()) return "r2";
+  if (isBlobConfigured()) return "blob";
+  return "local";
 }
 function getS3Client() {
   if (!cachedS3Client) {
+    const cfg = getR2Config();
     cachedS3Client = new S3Client({
       region: "auto",
-      endpoint: process.env.R2_ENDPOINT,
+      endpoint: cfg.endpoint,
       credentials: {
-        accessKeyId: process.env.R2_ACCESS_KEY_ID || "",
-        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || ""
+        accessKeyId: cfg.accessKeyId,
+        secretAccessKey: cfg.secretAccessKey
       }
     });
   }
@@ -94,9 +123,9 @@ function objectKey(id, name) {
   return `booths/${id}/${name}`;
 }
 function getBoothFileUrl(id, name) {
-  const publicBase = process.env.R2_PUBLIC_URL?.trim().replace(/\/+$/, "");
-  if (isR2Configured() && publicBase && /^https:\/\//i.test(publicBase)) {
-    return `${publicBase}/booths/${id}/${name}`;
+  const { publicUrl } = getR2Config();
+  if (isR2Configured() && publicUrl && /^https:\/\//i.test(publicUrl)) {
+    return `${publicUrl}/booths/${id}/${name}`;
   }
   return `/api/booth/${id}/file/${name}`;
 }
@@ -109,13 +138,43 @@ async function putBoothFile(id, name, body, contentType) {
     const client = getS3Client();
     await client.send(
       new PutObjectCommand({
-        Bucket: process.env.R2_BUCKET,
+        Bucket: getR2Config().bucket,
         Key: objectKey(id, name),
         Body: body,
         ContentType: mime,
         CacheControl: name === "data.json" ? "private, no-store" : "public, max-age=604800, immutable"
       })
     );
+    return;
+  }
+  if (isBlobConfigured()) {
+    const token = getBlobToken();
+    const key = objectKey(id, name);
+    const cacheControlMaxAge = name === "data.json" ? 0 : 604800;
+    const access = getConfiguredBlobAccess();
+    try {
+      await put(key, body, {
+        access,
+        token,
+        contentType: mime,
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        cacheControlMaxAge
+      });
+      cachedBlobAccess = access;
+    } catch (err) {
+      if (!isBlobAccessMismatch(err)) throw err;
+      const fallbackAccess = access === "public" ? "private" : "public";
+      await put(key, body, {
+        access: fallbackAccess,
+        token,
+        contentType: mime,
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        cacheControlMaxAge
+      });
+      cachedBlobAccess = fallbackAccess;
+    }
     return;
   }
   const filePath = resolveLocalFilePath(id, name);
@@ -131,7 +190,7 @@ async function getBoothFile(id, name) {
       const client = getS3Client();
       const response = await client.send(
         new GetObjectCommand({
-          Bucket: process.env.R2_BUCKET,
+          Bucket: getR2Config().bucket,
           Key: objectKey(id, name)
         })
       );
@@ -148,6 +207,39 @@ async function getBoothFile(id, name) {
         return null;
       }
       throw err;
+    }
+  }
+  if (isBlobConfigured()) {
+    const token = getBlobToken();
+    const key = objectKey(id, name);
+    const access = getConfiguredBlobAccess();
+    const readWithAccess = async (mode) => {
+      const result = await get(key, {
+        access: mode,
+        token,
+        useCache: name !== "data.json"
+      });
+      if (!result || result.statusCode !== 200 || !result.stream) return null;
+      const ab = await new Response(result.stream).arrayBuffer();
+      return {
+        buffer: Buffer.from(ab),
+        contentType: result.blob.contentType || getContentTypeForFile(name)
+      };
+    };
+    try {
+      const data = await readWithAccess(access);
+      cachedBlobAccess = access;
+      return data;
+    } catch (err) {
+      if (!isBlobAccessMismatch(err)) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/not found|404/i.test(msg)) return null;
+        throw err;
+      }
+      const fallbackAccess = access === "public" ? "private" : "public";
+      const data = await readWithAccess(fallbackAccess);
+      cachedBlobAccess = fallbackAccess;
+      return data;
     }
   }
   try {
@@ -170,7 +262,7 @@ async function deleteBooth(id) {
   }
   if (isR2Configured()) {
     const client = getS3Client();
-    const bucket = process.env.R2_BUCKET;
+    const bucket = getR2Config().bucket;
     const prefix = `booths/${id}/`;
     const listed = await client.send(
       new ListObjectsV2Command({
@@ -187,6 +279,19 @@ async function deleteBooth(id) {
         Bucket: bucket,
         Delete: { Objects: objects, Quiet: true }
       })
+    );
+    return true;
+  }
+  if (isBlobConfigured()) {
+    const token = getBlobToken();
+    const prefix = `booths/${id}/`;
+    const listed = await list({ prefix, token });
+    if (listed.blobs.length === 0) {
+      return false;
+    }
+    await del(
+      listed.blobs.map((b) => b.url),
+      { token }
     );
     return true;
   }
@@ -573,7 +678,8 @@ function createApiApp() {
         res.status(201).json({
           id,
           sharePath: `/s/${id}`,
-          storageMode: getStorageMode()
+          storageMode: getStorageMode(),
+          ephemeral: isEphemeralStorage()
         });
       } catch (err) {
         console.error("Error creating booth:", err);
@@ -590,7 +696,9 @@ function createApiApp() {
       }
       const dataFile = await getBoothFile(id, "data.json");
       if (!dataFile) {
-        res.status(404).json({ error: "This photo booth strip does not exist or has been deleted." });
+        res.status(404).json({
+          error: isEphemeralStorage() ? "Cloud storage is not connected on this server yet, so temporary links vanish after you send them. Connect Vercel Blob (free, no card needed) or Cloudflare R2 in Vercel and redeploy." : "This photo booth strip does not exist or has been deleted."
+        });
         return;
       }
       const meta = JSON.parse(dataFile.buffer.toString("utf-8"));

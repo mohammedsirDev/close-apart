@@ -5,6 +5,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { del, get, list, put } from '@vercel/blob';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -31,27 +32,61 @@ const MIME_BY_FILE: Record<string, string> = {
 
 let cachedS3Client: S3Client | null = null;
 
-export function isR2Configured(): boolean {
-  return Boolean(
-    process.env.R2_ENDPOINT &&
-      process.env.R2_ACCESS_KEY_ID &&
-      process.env.R2_SECRET_ACCESS_KEY &&
-      process.env.R2_BUCKET
-  );
+function getR2Config() {
+  const endpoint = process.env.R2_ENDPOINT?.trim().replace(/\/+$/, '') || '';
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim() || '';
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim() || '';
+  const bucket = process.env.R2_BUCKET?.trim() || '';
+  const publicUrl = process.env.R2_PUBLIC_URL?.trim().replace(/\/+$/, '') || '';
+  return { endpoint, accessKeyId, secretAccessKey, bucket, publicUrl };
 }
 
-export function getStorageMode(): 'r2' | 'local' {
-  return isR2Configured() ? 'r2' : 'local';
+export type StorageMode = 'r2' | 'blob' | 'local';
+
+function getBlobToken(): string {
+  return process.env.BLOB_READ_WRITE_TOKEN?.trim() || '';
+}
+
+let cachedBlobAccess: 'public' | 'private' | null = null;
+
+function getConfiguredBlobAccess(): 'public' | 'private' {
+  if (cachedBlobAccess) return cachedBlobAccess;
+  return process.env.BLOB_ACCESS?.trim().toLowerCase() === 'private' ? 'private' : 'public';
+}
+
+function isBlobAccessMismatch(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /public access.*private|private access.*public|access.*does not match/i.test(msg);
+}
+
+export function isBlobConfigured(): boolean {
+  return Boolean(getBlobToken());
+}
+
+export function isR2Configured(): boolean {
+  const cfg = getR2Config();
+  return Boolean(cfg.endpoint && cfg.accessKeyId && cfg.secretAccessKey && cfg.bucket);
+}
+
+export function isEphemeralStorage(): boolean {
+  return Boolean(process.env.VERCEL) && !isR2Configured() && !isBlobConfigured();
+}
+
+export function getStorageMode(): StorageMode {
+  if (isR2Configured()) return 'r2';
+  if (isBlobConfigured()) return 'blob';
+  return 'local';
 }
 
 function getS3Client(): S3Client {
   if (!cachedS3Client) {
+    const cfg = getR2Config();
     cachedS3Client = new S3Client({
       region: 'auto',
-      endpoint: process.env.R2_ENDPOINT,
+      endpoint: cfg.endpoint,
       credentials: {
-        accessKeyId: process.env.R2_ACCESS_KEY_ID || '',
-        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || '',
+        accessKeyId: cfg.accessKeyId,
+        secretAccessKey: cfg.secretAccessKey,
       },
     });
   }
@@ -106,9 +141,9 @@ function objectKey(id: string, name: string): string {
 }
 
 export function getBoothFileUrl(id: string, name: string): string {
-  const publicBase = process.env.R2_PUBLIC_URL?.trim().replace(/\/+$/, '');
-  if (isR2Configured() && publicBase && /^https:\/\//i.test(publicBase)) {
-    return `${publicBase}/booths/${id}/${name}`;
+  const { publicUrl } = getR2Config();
+  if (isR2Configured() && publicUrl && /^https:\/\//i.test(publicUrl)) {
+    return `${publicUrl}/booths/${id}/${name}`;
   }
   return `/api/booth/${id}/file/${name}`;
 }
@@ -128,7 +163,7 @@ export async function putBoothFile(
     const client = getS3Client();
     await client.send(
       new PutObjectCommand({
-        Bucket: process.env.R2_BUCKET!,
+        Bucket: getR2Config().bucket,
         Key: objectKey(id, name),
         Body: body,
         ContentType: mime,
@@ -138,6 +173,37 @@ export async function putBoothFile(
             : 'public, max-age=604800, immutable',
       })
     );
+    return;
+  }
+
+  if (isBlobConfigured()) {
+    const token = getBlobToken();
+    const key = objectKey(id, name);
+    const cacheControlMaxAge = name === 'data.json' ? 0 : 604800;
+    const access = getConfiguredBlobAccess();
+    try {
+      await put(key, body, {
+        access,
+        token,
+        contentType: mime,
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        cacheControlMaxAge,
+      });
+      cachedBlobAccess = access;
+    } catch (err) {
+      if (!isBlobAccessMismatch(err)) throw err;
+      const fallbackAccess = access === 'public' ? 'private' : 'public';
+      await put(key, body, {
+        access: fallbackAccess,
+        token,
+        contentType: mime,
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        cacheControlMaxAge,
+      });
+      cachedBlobAccess = fallbackAccess;
+    }
     return;
   }
 
@@ -159,7 +225,7 @@ export async function getBoothFile(
       const client = getS3Client();
       const response = await client.send(
         new GetObjectCommand({
-          Bucket: process.env.R2_BUCKET!,
+          Bucket: getR2Config().bucket,
           Key: objectKey(id, name),
         })
       );
@@ -176,6 +242,40 @@ export async function getBoothFile(
         return null;
       }
       throw err;
+    }
+  }
+
+  if (isBlobConfigured()) {
+    const token = getBlobToken();
+    const key = objectKey(id, name);
+    const access = getConfiguredBlobAccess();
+    const readWithAccess = async (mode: 'public' | 'private') => {
+      const result = await get(key, {
+        access: mode,
+        token,
+        useCache: name !== 'data.json',
+      });
+      if (!result || result.statusCode !== 200 || !result.stream) return null;
+      const ab = await new Response(result.stream).arrayBuffer();
+      return {
+        buffer: Buffer.from(ab),
+        contentType: result.blob.contentType || getContentTypeForFile(name),
+      };
+    };
+    try {
+      const data = await readWithAccess(access);
+      cachedBlobAccess = access;
+      return data;
+    } catch (err) {
+      if (!isBlobAccessMismatch(err)) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/not found|404/i.test(msg)) return null;
+        throw err;
+      }
+      const fallbackAccess = access === 'public' ? 'private' : 'public';
+      const data = await readWithAccess(fallbackAccess);
+      cachedBlobAccess = fallbackAccess;
+      return data;
     }
   }
 
@@ -201,7 +301,7 @@ export async function deleteBooth(id: string): Promise<boolean> {
 
   if (isR2Configured()) {
     const client = getS3Client();
-    const bucket = process.env.R2_BUCKET!;
+    const bucket = getR2Config().bucket;
     const prefix = `booths/${id}/`;
 
     const listed = await client.send(
@@ -224,6 +324,20 @@ export async function deleteBooth(id: string): Promise<boolean> {
         Bucket: bucket,
         Delete: { Objects: objects, Quiet: true },
       })
+    );
+    return true;
+  }
+
+  if (isBlobConfigured()) {
+    const token = getBlobToken();
+    const prefix = `booths/${id}/`;
+    const listed = await list({ prefix, token });
+    if (listed.blobs.length === 0) {
+      return false;
+    }
+    await del(
+      listed.blobs.map((b) => b.url),
+      { token }
     );
     return true;
   }

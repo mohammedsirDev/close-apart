@@ -51,7 +51,8 @@ export default function App() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
-  const [storageMode, setStorageMode] = useState<'r2' | 'local' | null>(null);
+  const [storageMode, setStorageMode] = useState<'r2' | 'blob' | 'local' | null>(null);
+  const [storageEphemeral, setStorageEphemeral] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -135,7 +136,8 @@ export default function App() {
       });
       const data = (await res.json()) as {
         id?: string;
-        storageMode?: 'r2' | 'local';
+        storageMode?: 'r2' | 'blob' | 'local';
+        ephemeral?: boolean;
         error?: string;
       };
       if (!res.ok || !data.id) {
@@ -144,6 +146,7 @@ export default function App() {
       }
       setCreatedId(data.id);
       setStorageMode(data.storageMode || null);
+      setStorageEphemeral(Boolean(data.ephemeral));
       setStep('share');
     } catch {
       setUploadError('Check your connection and try again.');
@@ -614,9 +617,23 @@ export default function App() {
                       )}
                     </div>
 
-                    <p className="font-mono text-[11px] text-[#171614]/45">
-                      Stored via {storageMode === 'r2' ? 'Cloudflare R2' : 'local .tmp-booths/'}
-                    </p>
+                    {storageEphemeral ? (
+                      <div className="rounded-sm border border-[#9C2F21]/35 bg-[#9C2F21]/8 px-3 py-2.5 text-xs leading-relaxed text-[#7A2217]">
+                        <p className="font-semibold">Cloud storage isn&apos;t connected yet</p>
+                        <p className="mt-1">
+                          Vercel deletes temporary files between requests, so this link will say &ldquo;This link has faded&rdquo; when sent. In Vercel, open <strong>Storage → Create Database → Blob</strong> (free, no card needed) or connect Cloudflare R2, then redeploy.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="font-mono text-[11px] text-[#171614]/45">
+                        Stored via{' '}
+                        {storageMode === 'r2'
+                          ? 'Cloudflare R2'
+                          : storageMode === 'blob'
+                            ? 'Vercel Blob'
+                            : 'local .tmp-booths/'}
+                      </p>
+                    )}
                   </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-5 pt-2">
