@@ -47,6 +47,19 @@ function getBlobToken(): string {
   return process.env.BLOB_READ_WRITE_TOKEN?.trim() || '';
 }
 
+function getBlobStoreId(): string {
+  return process.env.BLOB_STORE_ID?.trim() || '';
+}
+
+function getBlobAuthOptions(): { token?: string; storeId?: string } {
+  const token = getBlobToken();
+  const storeId = getBlobStoreId();
+  return {
+    ...(token ? { token } : {}),
+    ...(storeId ? { storeId } : {}),
+  };
+}
+
 let cachedBlobAccess: 'public' | 'private' | null = null;
 
 function getConfiguredBlobAccess(): 'public' | 'private' {
@@ -60,7 +73,7 @@ function isBlobAccessMismatch(err: unknown): boolean {
 }
 
 export function isBlobConfigured(): boolean {
-  return Boolean(getBlobToken());
+  return Boolean(getBlobToken() || getBlobStoreId());
 }
 
 export function isR2Configured(): boolean {
@@ -177,14 +190,14 @@ export async function putBoothFile(
   }
 
   if (isBlobConfigured()) {
-    const token = getBlobToken();
+    const auth = getBlobAuthOptions();
     const key = objectKey(id, name);
     const cacheControlMaxAge = name === 'data.json' ? 0 : 604800;
     const access = getConfiguredBlobAccess();
     try {
       await put(key, body, {
         access,
-        token,
+        ...auth,
         contentType: mime,
         addRandomSuffix: false,
         allowOverwrite: true,
@@ -196,7 +209,7 @@ export async function putBoothFile(
       const fallbackAccess = access === 'public' ? 'private' : 'public';
       await put(key, body, {
         access: fallbackAccess,
-        token,
+        ...auth,
         contentType: mime,
         addRandomSuffix: false,
         allowOverwrite: true,
@@ -246,13 +259,13 @@ export async function getBoothFile(
   }
 
   if (isBlobConfigured()) {
-    const token = getBlobToken();
+    const auth = getBlobAuthOptions();
     const key = objectKey(id, name);
     const access = getConfiguredBlobAccess();
     const readWithAccess = async (mode: 'public' | 'private') => {
       const result = await get(key, {
         access: mode,
-        token,
+        ...auth,
         useCache: name !== 'data.json',
       });
       if (!result || result.statusCode !== 200 || !result.stream) return null;
@@ -329,15 +342,15 @@ export async function deleteBooth(id: string): Promise<boolean> {
   }
 
   if (isBlobConfigured()) {
-    const token = getBlobToken();
+    const auth = getBlobAuthOptions();
     const prefix = `booths/${id}/`;
-    const listed = await list({ prefix, token });
+    const listed = await list({ prefix, ...auth });
     if (listed.blobs.length === 0) {
       return false;
     }
     await del(
       listed.blobs.map((b) => b.url),
-      { token }
+      { ...auth }
     );
     return true;
   }
