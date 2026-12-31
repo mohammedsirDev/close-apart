@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#0C0C0B"/>
+  <!-- Left film strip half -->
+  <rect x="14" y="12" width="16" height="40" rx="1.5" fill="#FAF6EE"/>
+  <rect x="16.5" y="15.5" width="11" height="9" rx="0.5" fill="#0C0C0B"/>
+  <rect x="16.5" y="27.5" width="11" height="9" rx="0.5" fill="#0C0C0B"/>
+  <rect x="16.5" y="39.5" width="11" height="9" rx="0.5" fill="#0C0C0B"/>
+  <!-- Right film strip half -->
+  <rect x="34" y="12" width="16" height="40" rx="1.5" fill="#FAF6EE"/>
+  <rect x="36.5" y="15.5" width="11" height="9" rx="0.5" fill="#0C0C0B"/>
+  <rect x="36.5" y="27.5" width="11" height="9" rx="0.5" fill="#0C0C0B"/>
+  <rect x="36.5" y="39.5" width="11" height="9" rx="0.5" fill="#0C0C0B"/>
+  <!-- Tiny center heart linking both halves -->
+  <path d="M32 35.8s-4.6-2.9-4.6-6a2.5 2.5 0 0 1 4.6-1.4 2.5 2.5 0 0 1 4.6 1.4c0 3.1-4.6 6-4.6 6Z" fill="#0C0C0B" stroke="#FAF6EE" stroke-width="1.2"/>
+</svg>

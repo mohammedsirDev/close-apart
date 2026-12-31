@@ -1,0 +1,6 @@
+{
+  "name": "close apart",
+  "description": "4 poses · 1 song · 2 cities — a classic long-distance analog photo booth.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

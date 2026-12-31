@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0C0C0B" />
+    <title>close apart – Long-Distance Analog Photo Booth</title>
+    <meta
+      name="description"
+      content="Pick one song, take four synced poses across two cities, and stitch a classic black-and-white torn-edge photo strip with close apart."
+    />
+    <meta
+      name="keywords"
+      content="long distance photo booth, online photo strip, couples photo booth, black and white photo strip, split photo booth, close apart"
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="author" content="close apart" />
+
+    <!-- Icons & App Manifest -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.jpg" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- OpenGraph Social Share Card -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="close apart" />
+    <meta property="og:title" content="close apart – Long-Distance Analog Photo Booth" />
+    <meta
+      property="og:description"
+      content="Pick one song, take four synced poses across two cities, and stitch a classic black-and-white torn-edge photo strip with close apart."
+    />
+    <meta property="og:image" content="/og-image.jpg" />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="close apart – Long-Distance Analog Photo Booth" />
+    <meta
+      name="twitter:description"
+      content="Pick one song, take four synced poses across two cities, and stitch a classic black-and-white torn-edge photo strip with close apart."
+    />
+    <meta name="twitter:image" content="/og-image.jpg" />
+
+    <!-- Schema.org Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "close apart",
+        "applicationCategory": "PhotographyApplication",
+        "operatingSystem": "All",
+        "description": "A free long-distance analog photo booth. Pick one song, shoot four synced poses across two cities, and download a classic torn-edge black-and-white photo strip with zero login.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Instant 3D boot preloader styles before JS finishes loading -->
+    <style>
+      .boot-loader {
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 24px;
+        background: #0C0C0B;
+        color: #FAF6EE;
+        font-family: "Instrument Serif", Georgia, serif;
+      }
+      .boot-scene {
+        perspective: 900px;
+        width: 92px;
+        height: 150px;
+      }
+      .boot-strip {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        transform-style: preserve-3d;
+        animation: bootSpin 2.6s ease-in-out infinite;
+      }
+      .boot-face {
+        position: absolute;
+        inset: 0;
+        backface-visibility: hidden;
+        background: #FAF8F4;
+        border-radius: 3px;
+        padding: 7px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
+      }
+      .boot-back {
+        transform: rotateY(180deg);
+        background: #E8D5B7;
+        color: #171614;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+      }
+      .boot-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        flex: 1;
+      }
+      .boot-grid i {
+        display: block;
+        background: #171614;
+      }
+      .boot-grid i:nth-child(even) {
+        background: #2C2925;
+      }
+      .boot-label {
+        font-size: 22px;
+        font-style: italic;
+        letter-spacing: -0.01em;
+        opacity: 0.9;
+      }
+      @keyframes bootSpin {
+        0% { transform: rotateX(10deg) rotateY(0deg); }
+        50% { transform: rotateX(-8deg) rotateY(180deg) translateY(-6px); }
+        100% { transform: rotateX(10deg) rotateY(360deg); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-strip { animation: none; }
+      }
+    </style>
+  </head>
+  <body class="bg-[#0C0C0B] text-[#FAF6EE] antialiased selection:bg-[#E8D5B7]/25 selection:text-[#FAF6EE]">
+    <div id="root">
+      <div class="boot-loader" role="status" aria-label="Loading close apart">
+        <div class="boot-scene" aria-hidden="true">
+          <div class="boot-strip">
+            <div class="boot-face">
+              <div class="boot-grid"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+              <div style="text-align:center;color:#171614;font-style:italic;font-size:10px;margin-top:5px;">close apart</div>
+            </div>
+            <div class="boot-face boot-back">&#9829;</div>
+          </div>
+        </div>
+        <div class="boot-label">close apart</div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

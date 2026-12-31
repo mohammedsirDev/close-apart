@@ -1,0 +1,498 @@
+import {
+  ArrowLeft,
+  Check,
+  Download,
+  Loader2,
+  Share2,
+  Trash2,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  canvasToPngBlob,
+  FILTER_PRESETS,
+  renderPhotoStrip,
+  STRIP_THEMES,
+} from '../lib/stitch';
+import type {
+  BoothResponse,
+  CapturedFrame,
+  FilterPreset,
+  StripTheme,
+} from '../types';
+import { CameraBooth } from './CameraBooth';
+import { LoadingScreen3D } from './LoadingScreen3D';
+
+interface BoothSessionViewProps {
+  boothId: string;
+  onGoHome: () => void;
+}
+
+export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
+  const [booth, setBooth] = useState<BoothResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Person B workflow
+  const [mode, setMode] = useState<'shoot' | 'studio'>('shoot');
+  const [framesB, setFramesB] = useState<(CapturedFrame | null)[]>([
+    null,
+    null,
+    null,
+    null,
+  ]);
+
+  // Darkroom Strip Studio controls
+  const stripCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [filter, setFilter] = useState<FilterPreset>('bw');
+  const [theme, setTheme] = useState<StripTheme>('cream');
+  const [sprockets, setSprockets] = useState(false);
+  const [nameB, setNameB] = useState('');
+  const [cityB, setCityB] = useState('');
+  const [rendering, setRendering] = useState(false);
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [sharedFeedback, setSharedFeedback] = useState<string | null>(null);
+
+  // Delete session state
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleted, setDeleted] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await fetch(`/api/booth/${encodeURIComponent(boothId)}`);
+        const data = (await res.json()) as BoothResponse & { error?: string };
+        if (!res.ok) {
+          if (active) setError(data.error || 'Could not load this photo booth link.');
+          return;
+        }
+        if (active) setBooth(data);
+      } catch {
+        if (active) setError('Could not connect to load this strip.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [boothId]);
+
+  const rightUrls = useMemo(() => {
+    if (framesB.some((f) => !f)) return null;
+    return [
+      framesB[0]!.url,
+      framesB[1]!.url,
+      framesB[2]!.url,
+      framesB[3]!.url,
+    ] as [string, string, string, string];
+  }, [framesB]);
+
+  useEffect(() => {
+    if (mode !== 'studio' || !booth || !rightUrls || !stripCanvasRef.current) return;
+    let cancelled = false;
+    const render = async () => {
+      setRendering(true);
+      setRenderError(null);
+      try {
+        await renderPhotoStrip(stripCanvasRef.current!, {
+          leftUrls: booth.photoUrls,
+          rightUrls,
+          filter,
+          theme,
+          sprockets,
+          nameA: booth.nameA,
+          nameB: nameB || 'Second half',
+          cityA: booth.cityA,
+          cityB: cityB || 'Your city',
+          songTitle: booth.song.title,
+          songArtist: booth.song.artist,
+        });
+      } catch (err) {
+        if (!cancelled) {
+          setRenderError(
+            err instanceof Error ? err.message : 'Could not render the photo strip.'
+          );
+        }
+      } finally {
+        if (!cancelled) setRendering(false);
+      }
+    };
+    void render();
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, booth, rightUrls, filter, theme, sprockets, nameB, cityB]);
+
+  const handleSaveOrShare = async () => {
+    const canvas = stripCanvasRef.current;
+    if (!canvas || !booth) return;
+    setSaving(true);
+    setSharedFeedback(null);
+    try {
+      const blob = await canvasToPngBlob(canvas);
+      const fileName = `close-apart-${booth.id}.png`;
+      const file = new File([blob], fileName, { type: 'image/png' });
+
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.canShare &&
+        navigator.canShare({ files: [file] }) &&
+        navigator.share
+      ) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: `${booth.nameA} & ${nameB || 'Second half'} — close apart`,
+          });
+          setSharedFeedback('Shared');
+          return;
+        } catch (shareErr) {
+          if ((shareErr as Error)?.name === 'AbortError') return;
+        }
+      }
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setSharedFeedback('Saved PNG');
+    } catch {
+      setRenderError('Could not export image. Try taking a screenshot as a backup.');
+    } finally {
+      setSaving(false);
+      window.setTimeout(() => setSharedFeedback(null), 2600);
+    }
+  };
+
+  const handleDeleteBooth = async () => {
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/booth/${encodeURIComponent(boothId)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const data = (await res.json()) as { error?: string };
+        setError(data.error || 'Could not delete this session.');
+        return;
+      }
+      setDeleted(true);
+      setBooth(null);
+    } catch {
+      setError('Could not delete this session right now.');
+    } finally {
+      setDeleting(false);
+      setConfirmDelete(false);
+    }
+  };
+
+  if (loading) {
+    return <LoadingScreen3D label="Developing the first half..." />;
+  }
+
+  if (deleted) {
+    return (
+      <div className="mx-auto flex min-h-[55vh] max-w-md flex-col items-center justify-center text-center">
+        <h2 className="font-serif text-4xl italic text-[#FAF6EE]">
+          Wiped from the darkroom
+        </h2>
+        <p className="mt-3 text-sm leading-relaxed text-[#FAF6EE]/65">
+          All four photos and audio clip for this link have been permanently deleted.
+        </p>
+        <button
+          type="button"
+          onClick={onGoHome}
+          className="mt-7 inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[#FAF6EE] px-6 py-3 text-sm font-semibold text-[#0C0C0B] transition-colors hover:bg-[#E8D5B7]"
+        >
+          Start a new strip
+        </button>
+      </div>
+    );
+  }
+
+  if (error || !booth) {
+    return (
+      <div className="mx-auto flex min-h-[55vh] max-w-md flex-col items-center justify-center text-center">
+        <h2 className="font-serif text-4xl italic text-[#FAF6EE]">
+          This link has faded
+        </h2>
+        <p className="mt-3 text-sm leading-relaxed text-[#FAF6EE]/65">
+          {error || 'This booth strip does not exist or has been removed.'}
+        </p>
+        <button
+          type="button"
+          onClick={onGoHome}
+          className="mt-7 inline-flex min-h-[48px] items-center justify-center rounded-xl bg-[#FAF6EE] px-6 py-3 text-sm font-semibold text-[#0C0C0B] transition-colors hover:bg-[#E8D5B7]"
+        >
+          Create a new booth
+        </button>
+      </div>
+    );
+  }
+
+  if (mode === 'shoot') {
+    return (
+      <div className="animate-fade-up">
+        <CameraBooth
+          role="B"
+          songTitle={booth.song.title}
+          songArtist={booth.song.artist}
+          audioUrl={booth.audioUrl}
+          startSec={booth.song.startSec ?? 0}
+          durationSec={booth.song.durationSec}
+          partnerPhotoUrls={booth.photoUrls}
+          partnerLabel={booth.nameA}
+          frames={framesB}
+          onFramesChange={setFramesB}
+          onComplete={() => setMode('studio')}
+          ctaLabel="Develop Strip"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="animate-fade-up space-y-8">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="font-mono text-xs text-[#E8D5B7]">Darkroom Strip Studio</p>
+          <h2 className="mt-1 font-serif text-3xl italic tracking-tight text-[#FAF6EE] sm:text-4xl">
+            {booth.nameA} &amp; {nameB.trim() || 'you'}
+          </h2>
+          <p className="mt-1 text-sm text-[#FAF6EE]/62">
+            {booth.cityA} ↔ {cityB.trim() || 'Your city'}
+            <span className="mx-1.5" aria-hidden="true">·</span>
+            1080px high-resolution PNG
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setMode('shoot')}
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#FAF6EE]/16 px-4 py-2 text-xs font-medium text-[#FAF6EE]/82 transition-colors hover:border-[#E8D5B7] hover:text-[#FAF6EE] whitespace-nowrap shrink-0"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          Retake poses
+        </button>
+      </div>
+
+      {/* 2-column Darkroom Studio layout */}
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
+        {/* Live Canvas Strip Preview */}
+        <div className="flex flex-col items-center lg:col-span-6">
+          <div className="relative w-full max-w-[400px] overflow-hidden rounded-lg shadow-[0_28px_80px_rgba(0,0,0,0.72)]">
+            <canvas
+              ref={stripCanvasRef}
+              className="block h-auto w-full"
+              aria-label="Rendered collaborative photo strip preview"
+            />
+            {rendering && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 backdrop-blur-[2px]">
+                <Loader2 className="h-6 w-6 animate-spin text-[#E8D5B7]" aria-hidden="true" />
+              </div>
+            )}
+          </div>
+          {renderError && (
+            <p className="mt-3 text-center text-xs text-[#E8A598]">{renderError}</p>
+          )}
+        </div>
+
+        {/* Studio Controls */}
+        <div className="space-y-6 rounded-2xl border border-[#FAF6EE]/12 bg-[#141412] p-5 sm:p-6 lg:col-span-6">
+          {/* Lighting-Harmonizer Filters */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-[#FAF6EE]/82">
+                Lighting harmonizer
+              </p>
+              <span className="font-mono text-[11px] text-[#FAF6EE]/45">
+                Blends both halves
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {FILTER_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => setFilter(preset.id)}
+                  aria-pressed={filter === preset.id}
+                  className={`min-h-[42px] rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+                    filter === preset.id
+                      ? 'border-[#E8D5B7] bg-[#E8D5B7] text-[#0C0C0B]'
+                      : 'border-[#FAF6EE]/14 bg-[#0C0C0B] text-[#FAF6EE]/78 hover:border-[#FAF6EE]/32'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Paper Themes */}
+          <div className="space-y-2.5">
+            <p className="text-xs font-medium text-[#FAF6EE]/82">Strip paper</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {STRIP_THEMES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTheme(t.id)}
+                  aria-pressed={theme === t.id}
+                  className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 text-xs font-medium transition-colors ${
+                    theme === t.id
+                      ? 'border-[#E8D5B7] bg-[#FAF6EE]/8 text-[#FAF6EE]'
+                      : 'border-[#FAF6EE]/12 bg-[#0C0C0B] text-[#FAF6EE]/70 hover:border-[#FAF6EE]/30'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 rounded-full border border-white/25"
+                    style={{ backgroundColor: t.swatch }}
+                  />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 35mm Sprockets Toggle */}
+          <div className="flex items-center justify-between border-y border-[#FAF6EE]/10 py-4">
+            <div>
+              <p className="text-xs font-medium text-[#FAF6EE]/88">
+                35mm film sprocket holes
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#FAF6EE]/50">
+                Off uses the classic torn-edge photo strip paper.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={sprockets}
+              onClick={() => setSprockets((v) => !v)}
+              className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${
+                sprockets ? 'bg-[#E8D5B7]' : 'bg-[#FAF6EE]/18'
+              }`}
+            >
+              <span
+                className={`block h-5 w-5 translate-y-0 rounded-full bg-[#0C0C0B] transition-transform ${
+                  sprockets ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Optional Name & City B inputs */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label htmlFor="nameB" className="text-xs font-medium text-[#FAF6EE]/78">
+                Your name (optional)
+              </label>
+              <input
+                id="nameB"
+                type="text"
+                maxLength={40}
+                value={nameB}
+                onChange={(e) => setNameB(e.target.value)}
+                placeholder="e.g., Karim"
+                className="h-11 w-full rounded-xl border border-[#FAF6EE]/14 bg-[#0C0C0B] px-3.5 text-sm text-[#FAF6EE] placeholder:text-[#FAF6EE]/35 focus:border-[#E8D5B7]"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="cityB" className="text-xs font-medium text-[#FAF6EE]/78">
+                Your city (optional)
+              </label>
+              <input
+                id="cityB"
+                type="text"
+                maxLength={40}
+                value={cityB}
+                onChange={(e) => setCityB(e.target.value)}
+                placeholder="e.g., Paris"
+                className="h-11 w-full rounded-xl border border-[#FAF6EE]/14 bg-[#0C0C0B] px-3.5 text-sm text-[#FAF6EE] placeholder:text-[#FAF6EE]/35 focus:border-[#E8D5B7]"
+              />
+            </div>
+          </div>
+
+          {/* Save / Share Primary Action */}
+          <button
+            type="button"
+            disabled={saving || rendering}
+            onClick={() => void handleSaveOrShare()}
+            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#FAF6EE] px-5 py-3 text-sm font-semibold text-[#0C0C0B] transition-colors hover:bg-[#E8D5B7] disabled:opacity-50"
+          >
+            {saving ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : sharedFeedback ? (
+              <>
+                <Check className="h-4 w-4" aria-hidden="true" />
+                {sharedFeedback}
+              </>
+            ) : typeof navigator !== 'undefined' && 'share' in navigator ? (
+              <>
+                <Share2 className="h-4 w-4" aria-hidden="true" />
+                Save or Share Strip
+              </>
+            ) : (
+              <>
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Download Strip PNG
+              </>
+            )}
+          </button>
+
+          {/* Delete immediately */}
+          <div className="border-t border-[#FAF6EE]/10 pt-4">
+            {confirmDelete ? (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-[#E8A598]">
+                  Delete all photos and audio for this link now?
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="min-h-[36px] rounded-lg border border-[#FAF6EE]/16 px-3 text-xs text-[#FAF6EE]/78 hover:text-[#FAF6EE]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => void handleDeleteBooth()}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#B84232] px-3 text-xs font-semibold text-[#FAF6EE] hover:bg-[#9c372a]"
+                  >
+                    {deleting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    Delete now
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="inline-flex items-center gap-1.5 text-xs text-[#FAF6EE]/48 transition-colors hover:text-[#E8A598]"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Delete photos from server immediately
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
