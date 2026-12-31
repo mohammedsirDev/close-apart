@@ -1,0 +1,28 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "vite build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/songs.js": {
+      "maxDuration": 15
+    },
+    "api/index.js": {
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/songs",
+      "destination": "/api/songs"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/((?!api/|src/|assets/|favicon\\.svg|apple-touch-icon\\.jpg|og-image\\.jpg|site\\.webmanifest|robots\\.txt).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

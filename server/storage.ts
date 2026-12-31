@@ -12,7 +12,9 @@ import path from 'node:path';
 export const BOOTH_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
 export const ALLOWED_FILE_REGEX = /^(data\.json|a[1-4]\.webp|sound[1-4]?\.wav)$/;
 
-const LOCAL_ROOT = path.resolve(process.cwd(), '.tmp-booths');
+const LOCAL_ROOT = process.env.VERCEL
+  ? path.resolve('/tmp', '.tmp-booths')
+  : path.resolve(process.cwd(), '.tmp-booths');
 
 const MIME_BY_FILE: Record<string, string> = {
   'data.json': 'application/json; charset=utf-8',

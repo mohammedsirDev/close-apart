@@ -175,7 +175,7 @@ async function searchItunesTracks(query: string, limit: number): Promise<SongTra
     .map(normalizeItunesTrack);
 }
 
-async function startServer() {
+export function createApiApp() {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '128kb' }));
@@ -655,6 +655,13 @@ async function startServer() {
     }
   });
 
+  return app;
+}
+
+const app = createApiApp();
+export default app;
+
+async function startServer() {
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -684,7 +691,9 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (!process.env.VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

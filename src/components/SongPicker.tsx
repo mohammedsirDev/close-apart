@@ -39,6 +39,37 @@ export function SongPicker({
   const [playbackTime, setPlaybackTime] = useState(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const fetchItunesBrowserFallback = async (q: string): Promise<SongTrack[]> => {
+    const term = q.trim() || 'cigarettes after sex indie love';
+    const res = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=12`
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      results?: Array<{
+        trackId?: number;
+        trackName?: string;
+        artistName?: string;
+        collectionName?: string;
+        artworkUrl100?: string;
+        previewUrl?: string;
+      }>;
+    };
+    return (data.results || [])
+      .filter((t) => Boolean(t.trackId && t.previewUrl))
+      .map((t) => ({
+        id: Number(t.trackId),
+        provider: 'itunes' as const,
+        title: t.trackName || 'Untitled',
+        artist: t.artistName || 'Unknown artist',
+        album: t.collectionName || '',
+        coverUrl: (t.artworkUrl100 || '').replace('100x100bb', '600x600bb'),
+        previewUrl: t.previewUrl || '',
+        bpm: 108,
+        duration: 30,
+      }));
+  };
+
   const fetchSongs = async (q: string) => {
     setLoadingTracks(true);
     setSearchError(null);
@@ -47,14 +78,28 @@ export function SongPicker({
         ? `/api/songs?q=${encodeURIComponent(q.trim())}`
         : '/api/songs';
       const res = await fetch(url);
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        throw new Error('API unavailable');
+      }
       const data = (await res.json()) as { tracks?: SongTrack[]; error?: string };
-      if (!res.ok) {
-        setSearchError(data.error || 'Could not load songs right now.');
-        setTracks([]);
+      if (data.tracks && data.tracks.length > 0) {
+        setTracks(data.tracks);
         return;
       }
-      setTracks(data.tracks || []);
+      // Try direct browser catalog if backend returned empty
+      const fallback = await fetchItunesBrowserFallback(q);
+      setTracks(fallback);
     } catch {
+      try {
+        const fallback = await fetchItunesBrowserFallback(q);
+        if (fallback.length > 0) {
+          setTracks(fallback);
+          return;
+        }
+      } catch {
+        // Show friendly upload fallback below
+      }
       setSearchError(
         'Song catalog is unreachable. Try uploading an audio or video clip instead.'
       );
