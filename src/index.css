@@ -218,9 +218,99 @@
   animation: loaderShimmer 1.4s ease-in-out infinite;
 }
 
+/* Vintage photo booth strip dispenser printing animation (5.2s, synced to printerSound.ts) */
+@keyframes boothStripPrint {
+  0% {
+    transform: translateY(-98%);
+  }
+  7% {
+    /* Motor wakes up — tiny paper edge peeks out */
+    transform: translateY(-95.5%);
+  }
+  8.5% {
+    /* Subtle mechanical catch */
+    transform: translateY(-96%);
+  }
+  26% {
+    /* Frame 1 feeds out */
+    transform: translateY(-74%);
+  }
+  29% {
+    transform: translateY(-73.5%);
+  }
+  45% {
+    /* Frame 2 feeds out */
+    transform: translateY(-51%);
+  }
+  48% {
+    transform: translateY(-50.5%);
+  }
+  63% {
+    /* Frame 3 feeds out */
+    transform: translateY(-28%);
+  }
+  66% {
+    transform: translateY(-27.5%);
+  }
+  80% {
+    /* Frame 4 feeds out */
+    transform: translateY(-7.5%);
+  }
+  87% {
+    /* Final eject swoosh — lands slightly past tray rest */
+    transform: translateY(0.8%);
+  }
+  92% {
+    /* Gentle paper bounce settle */
+    transform: translateY(-0.3%);
+  }
+  100% {
+    transform: translateY(0%);
+  }
+}
+
+.animate-booth-print {
+  animation: boothStripPrint 5.2s linear both;
+  will-change: transform;
+}
+
+@keyframes boothMotorJitter {
+  0%, 100% {
+    transform: translateX(0px);
+  }
+  25% {
+    transform: translateX(-0.6px);
+  }
+  75% {
+    transform: translateX(0.6px);
+  }
+}
+
+.animate-booth-jitter {
+  animation: boothMotorJitter 140ms steps(2, end) infinite;
+}
+
+@keyframes boothLedPulse {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 10px rgba(232, 165, 92, 0.9);
+  }
+  50% {
+    opacity: 0.42;
+    box-shadow: 0 0 3px rgba(232, 165, 92, 0.35);
+  }
+}
+
+.animate-booth-led {
+  animation: boothLedPulse 580ms ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .loader-3d-strip,
-  .loader-shimmer-bar {
+  .loader-shimmer-bar,
+  .animate-booth-print,
+  .animate-booth-jitter,
+  .animate-booth-led {
     animation: none !important;
   }
 }

@@ -47,13 +47,17 @@ export interface StoredSongMeta {
 export interface BoothMetadata {
   id: string;
   createdAt: string;
+  completedAt?: string;
   nameA: string;
   cityA: string;
+  nameB?: string;
+  cityB?: string;
   song: StoredSongMeta;
   /** Optional per-pose songs (length 4) when each frame uses its own track */
   poseSongs?: (StoredSongMeta | null)[];
   files: {
     a: [string, string, string, string];
+    b?: [string, string, string, string];
     sound?: string;
     poseSounds?: (string | null)[];
   };
@@ -61,9 +65,10 @@ export interface BoothMetadata {
 
 export interface BoothResponse extends BoothMetadata {
   photoUrls: [string, string, string, string];
+  photoUrlsB: [string, string, string, string] | null;
   audioUrl: string | null;
   poseAudioUrls: (string | null)[];
-  storageMode: 'r2' | 'local';
+  storageMode: 'r2' | 'blob' | 'local';
 }
 
 export interface CapturedFrame {

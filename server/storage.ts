@@ -11,7 +11,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export const BOOTH_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
-export const ALLOWED_FILE_REGEX = /^(data\.json|a[1-4]\.webp|sound[1-4]?\.wav)$/;
+export const ALLOWED_FILE_REGEX = /^(data\.json|[ab][1-4]\.webp|sound[1-4]?\.wav)$/;
 
 const LOCAL_ROOT = process.env.VERCEL
   ? path.resolve('/tmp', '.tmp-booths')
@@ -23,6 +23,10 @@ const MIME_BY_FILE: Record<string, string> = {
   'a2.webp': 'image/webp',
   'a3.webp': 'image/webp',
   'a4.webp': 'image/webp',
+  'b1.webp': 'image/webp',
+  'b2.webp': 'image/webp',
+  'b3.webp': 'image/webp',
+  'b4.webp': 'image/webp',
   'sound.wav': 'audio/wav',
   'sound1.wav': 'audio/wav',
   'sound2.wav': 'audio/wav',

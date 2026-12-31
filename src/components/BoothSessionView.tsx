@@ -7,8 +7,11 @@ import {
   Loader2,
   Pause,
   Play,
+  RotateCcw,
   Share2,
   Trash2,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -17,6 +20,13 @@ import {
   renderPhotoStrip,
   STRIP_THEMES,
 } from '../lib/stitch';
+import {
+  getSavedPrinterMuted,
+  playVintagePrinterSound,
+  type PrinterSoundHandle,
+  savePrinterMuted,
+  unlockPrinterAudio,
+} from '../lib/printerSound';
 import { type RenderedVideoResult, renderPhotoStripVideo } from '../lib/video';
 import type {
   BoothResponse,
@@ -39,7 +49,7 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Person B workflow
+  // Person B workflow & shared completion sync
   const [mode, setMode] = useState<'shoot' | 'studio'>('shoot');
   const [framesB, setFramesB] = useState<(CapturedFrame | null)[]>([
     null,
@@ -47,6 +57,10 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
     null,
     null,
   ]);
+  const [savedRightUrls, setSavedRightUrls] = useState<[string, string, string, string] | null>(null);
+  const [savingCompletion, setSavingCompletion] = useState(false);
+  const [completionSaved, setCompletionSaved] = useState(false);
+  const [completionError, setCompletionError] = useState<string | null>(null);
 
   // Darkroom Strip Studio controls
   const stripCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -74,6 +88,65 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
   const studioAudioRef = useRef<HTMLAudioElement | null>(null);
   const [studioPlaying, setStudioPlaying] = useState(false);
 
+  // Vintage photo booth printer sound & synchronized dispenser animation
+  const stripSlideRef = useRef<HTMLDivElement | null>(null);
+  const printerHandleRef = useRef<PrinterSoundHandle | null>(null);
+  const hasPrintedOnceRef = useRef(false);
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [hasPrintedOnce, setHasPrintedOnce] = useState(false);
+  const [printerMuted, setPrinterMuted] = useState<boolean>(() => getSavedPrinterMuted());
+  const printerMutedRef = useRef(printerMuted);
+  printerMutedRef.current = printerMuted;
+
+  const stopPrinterSequence = () => {
+    if (printerHandleRef.current) {
+      printerHandleRef.current.stop();
+      printerHandleRef.current = null;
+    }
+    setIsPrinting(false);
+  };
+
+  const startPrinterSequence = () => {
+    stopPrinterSequence();
+    hasPrintedOnceRef.current = true;
+    setHasPrintedOnce(true);
+
+    // Restart CSS print keyframes smoothly without unmounting the <canvas>
+    const el = stripSlideRef.current;
+    if (el) {
+      el.classList.remove('animate-booth-print');
+      void el.offsetWidth;
+    }
+    setIsPrinting(true);
+
+    const handle = playVintagePrinterSound({ muted: printerMutedRef.current });
+    printerHandleRef.current = handle;
+    void handle.finished.then(() => {
+      if (printerHandleRef.current === handle) {
+        printerHandleRef.current = null;
+        setIsPrinting(false);
+      }
+    });
+  };
+
+  const togglePrinterMute = () => {
+    setPrinterMuted((prev) => {
+      const next = !prev;
+      savePrinterMuted(next);
+      printerHandleRef.current?.setMuted(next);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (printerHandleRef.current) {
+        printerHandleRef.current.stop();
+        printerHandleRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     let active = true;
     const load = async () => {
@@ -89,6 +162,13 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
         if (active) {
           setBooth(data);
           setResolvedAudioUrl(data.audioUrl || null);
+          if (data.nameB) setNameB(data.nameB);
+          if (data.cityB) setCityB(data.cityB);
+          if (data.photoUrlsB && data.photoUrlsB.length === 4) {
+            setSavedRightUrls(data.photoUrlsB);
+            setCompletionSaved(true);
+            setMode('studio');
+          }
         }
 
         // Browser-side CORS fallback if the server couldn't refresh the preview URL
@@ -186,15 +266,63 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
     void el.play().catch(() => setStudioPlaying(false));
   };
 
+  const uploadPartnerFrames = async (
+    targetBoothId: string,
+    framesToSave: (CapturedFrame | null)[]
+  ) => {
+    if (framesToSave.some((f) => !f)) return;
+    setSavingCompletion(true);
+    setCompletionError(null);
+    setCompletionSaved(false);
+    try {
+      const formData = new FormData();
+      for (let i = 0; i < 4; i++) {
+        formData.append(`b${i + 1}`, framesToSave[i]!.blob, `b${i + 1}.webp`);
+      }
+      formData.append(
+        'meta',
+        JSON.stringify({
+          nameB: nameB.trim(),
+          cityB: cityB.trim(),
+        })
+      );
+      const res = await fetch(`/api/booth/${encodeURIComponent(targetBoothId)}/complete`, {
+        method: 'POST',
+        body: formData,
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        photoUrlsB?: [string, string, string, string];
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setCompletionError(
+          data.error || 'Could not sync your photos to the shared link.'
+        );
+        return;
+      }
+      setCompletionSaved(true);
+      if (data.photoUrlsB) {
+        setSavedRightUrls(data.photoUrlsB);
+      }
+    } catch {
+      setCompletionError('Could not sync your photos to the shared link.');
+    } finally {
+      setSavingCompletion(false);
+    }
+  };
+
   const rightUrls = useMemo(() => {
-    if (framesB.some((f) => !f)) return null;
-    return [
-      framesB[0]!.url,
-      framesB[1]!.url,
-      framesB[2]!.url,
-      framesB[3]!.url,
-    ] as [string, string, string, string];
-  }, [framesB]);
+    if (framesB.every((f) => Boolean(f))) {
+      return [
+        framesB[0]!.url,
+        framesB[1]!.url,
+        framesB[2]!.url,
+        framesB[3]!.url,
+      ] as [string, string, string, string];
+    }
+    return savedRightUrls;
+  }, [framesB, savedRightUrls]);
 
   useEffect(() => {
     if (mode !== 'studio' || !booth || !rightUrls || !stripCanvasRef.current) return;
@@ -224,7 +352,12 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
           );
         }
       } finally {
-        if (!cancelled) setRendering(false);
+        if (!cancelled) {
+          setRendering(false);
+          if (!hasPrintedOnceRef.current) {
+            startPrinterSequence();
+          }
+        }
       }
     };
     void render();
@@ -419,7 +552,15 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
           partnerLabel={booth.nameA}
           frames={framesB}
           onFramesChange={setFramesB}
-          onComplete={() => setMode('studio')}
+          onComplete={() => {
+            unlockPrinterAudio();
+            hasPrintedOnceRef.current = false;
+            setHasPrintedOnce(false);
+            setMode('studio');
+            if (booth) {
+              void uploadPartnerFrames(booth.id, framesB);
+            }
+          }}
           ctaLabel="Develop Strip"
         />
       </div>
@@ -438,7 +579,31 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
             {booth.cityA} ↔ {cityB.trim() || 'Your city'}
             <span className="mx-1.5" aria-hidden="true">·</span>
             1 combined high-res PNG
+            {savingCompletion && (
+              <>
+                <span className="mx-1.5" aria-hidden="true">·</span>
+                <span className="text-[#E8D5B7]">Syncing to shared link…</span>
+              </>
+            )}
+            {!savingCompletion && completionSaved && (
+              <>
+                <span className="mx-1.5" aria-hidden="true">·</span>
+                <span className="text-[#E8D5B7]/85">Both partners can download</span>
+              </>
+            )}
           </p>
+          {completionError && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#E8A598]">
+              <span>{completionError}</span>
+              <button
+                type="button"
+                onClick={() => void uploadPartnerFrames(booth.id, framesB)}
+                className="underline underline-offset-2 hover:text-[#FAF6EE]"
+              >
+                Retry sync
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -475,7 +640,12 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
           </button>
           <button
             type="button"
-            onClick={() => setMode('shoot')}
+            onClick={() => {
+              stopPrinterSequence();
+              hasPrintedOnceRef.current = false;
+              setHasPrintedOnce(false);
+              setMode('shoot');
+            }}
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#FAF6EE]/16 px-4 py-2 text-xs font-medium text-[#FAF6EE]/82 transition-colors hover:border-[#E8D5B7] hover:text-[#FAF6EE] whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -486,19 +656,116 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
 
       {/* 2-column Darkroom Studio layout */}
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
-        {/* Live Canvas Strip Preview */}
+        {/* Live Canvas Strip Preview inside a vintage photo booth dispenser slot */}
         <div className="flex flex-col items-center lg:col-span-6">
-          <div className="relative w-full max-w-[400px] overflow-hidden rounded-lg shadow-[0_28px_80px_rgba(0,0,0,0.72)]">
-            <canvas
-              ref={stripCanvasRef}
-              className="block h-auto w-full"
-              aria-label="Rendered collaborative photo strip preview"
-            />
-            {rendering && (
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/45 px-4 text-center backdrop-blur-[2px]">
-                <Loader2 className="h-6 w-6 animate-spin text-[#E8D5B7]" aria-hidden="true" />
+          <div className="w-full max-w-[416px]">
+            {/* Brushed dark metal dispenser housing & exit slot */}
+            <div
+              className={`relative z-10 rounded-t-xl border border-b-0 border-[#FAF6EE]/18 bg-gradient-to-b from-[#252320] via-[#191816] to-[#11100E] px-4 pt-3 pb-2.5 shadow-[0_12px_28px_rgba(0,0,0,0.65)] ${
+                isPrinting ? 'animate-booth-jitter' : ''
+              }`}
+            >
+              {/* Tiny corner bezel rivets */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-2.5 left-2.5 h-1.5 w-1.5 rounded-full border border-[#FAF6EE]/20 bg-[#0A0A09]"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-2.5 right-2.5 h-1.5 w-1.5 rounded-full border border-[#FAF6EE]/20 bg-[#0A0A09]"
+              />
+
+              <div className="flex items-center justify-between gap-2 px-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 shrink-0 rounded-full transition-colors ${
+                      isPrinting
+                        ? 'animate-booth-led bg-[#E8A55C]'
+                        : hasPrintedOnce
+                          ? 'bg-[#E8D5B7] shadow-[0_0_6px_rgba(232,213,183,0.45)]'
+                          : 'bg-[#FAF6EE]/25'
+                    }`}
+                  />
+                  <span className="truncate font-mono text-[10px] uppercase tracking-[0.16em] text-[#FAF6EE]/70">
+                    {isPrinting
+                      ? 'Printing strip…'
+                      : hasPrintedOnce
+                        ? 'Photo ready'
+                        : 'Preparing booth…'}
+                  </span>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1">
+                  {hasPrintedOnce && !isPrinting && (
+                    <button
+                      type="button"
+                      onClick={() => startPrinterSequence()}
+                      aria-label="Replay print animation and sound"
+                      title="Reprint"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#FAF6EE]/12 bg-[#0C0C0B]/70 text-[#FAF6EE]/70 transition-colors hover:border-[#E8D5B7]/50 hover:text-[#E8D5B7]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={togglePrinterMute}
+                    aria-pressed={printerMuted}
+                    aria-label={printerMuted ? 'Unmute printer sound' : 'Mute printer sound'}
+                    title={printerMuted ? 'Unmute sound' : 'Mute sound'}
+                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+                      printerMuted
+                        ? 'border-[#FAF6EE]/12 bg-[#0C0C0B]/70 text-[#FAF6EE]/42 hover:text-[#FAF6EE]/80'
+                        : 'border-[#E8D5B7]/40 bg-[#E8D5B7]/12 text-[#E8D5B7] hover:bg-[#E8D5B7]/20'
+                    }`}
+                  >
+                    {printerMuted ? (
+                      <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               </div>
-            )}
+
+              {/* Recessed black paper exit slit */}
+              <div
+                aria-hidden="true"
+                className="mt-2.5 h-2.5 w-full rounded-full border border-[#FAF6EE]/10 bg-[#050504] shadow-[inset_0_3px_6px_rgba(0,0,0,0.95)]"
+              />
+            </div>
+
+            {/* Pickup bay clipping container so the strip visibly slides out of the slot */}
+            <div className="relative overflow-hidden rounded-b-xl border-x border-b border-[#FAF6EE]/10 bg-gradient-to-b from-[#080807] via-[#0C0C0B] to-[#11100E] px-2 pt-0 pb-3">
+              {/* Soft cast shadow directly under the slot lip onto the emerging photo paper */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-gradient-to-b from-black/80 via-black/35 to-transparent"
+              />
+
+              <div
+                ref={stripSlideRef}
+                className={`relative mx-auto w-full max-w-[400px] overflow-hidden rounded-b-lg shadow-[0_28px_80px_rgba(0,0,0,0.72)] ${
+                  isPrinting
+                    ? 'animate-booth-print'
+                    : !hasPrintedOnce
+                      ? '-translate-y-full'
+                      : ''
+                }`}
+              >
+                <canvas
+                  ref={stripCanvasRef}
+                  className="block h-auto w-full"
+                  aria-label="Rendered collaborative photo strip preview"
+                />
+                {rendering && (
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/45 px-4 text-center backdrop-blur-[2px]">
+                    <Loader2 className="h-6 w-6 animate-spin text-[#E8D5B7]" aria-hidden="true" />
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
           {renderError && (
             <p className="mt-3 text-center text-xs text-[#E8A598]">{renderError}</p>

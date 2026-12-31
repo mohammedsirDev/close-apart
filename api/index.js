@@ -20,7 +20,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 var BOOTH_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
-var ALLOWED_FILE_REGEX = /^(data\.json|a[1-4]\.webp|sound[1-4]?\.wav)$/;
+var ALLOWED_FILE_REGEX = /^(data\.json|[ab][1-4]\.webp|sound[1-4]?\.wav)$/;
 var LOCAL_ROOT = process.env.VERCEL ? path.resolve("/tmp", ".tmp-booths") : path.resolve(process.cwd(), ".tmp-booths");
 var MIME_BY_FILE = {
   "data.json": "application/json; charset=utf-8",
@@ -28,6 +28,10 @@ var MIME_BY_FILE = {
   "a2.webp": "image/webp",
   "a3.webp": "image/webp",
   "a4.webp": "image/webp",
+  "b1.webp": "image/webp",
+  "b2.webp": "image/webp",
+  "b3.webp": "image/webp",
+  "b4.webp": "image/webp",
   "sound.wav": "audio/wav",
   "sound1.wav": "audio/wav",
   "sound2.wav": "audio/wav",
@@ -815,6 +819,12 @@ function createApiApp() {
         getBoothFileUrl(id, meta.files.a[2]),
         getBoothFileUrl(id, meta.files.a[3])
       ];
+      const photoUrlsB = meta.files.b && meta.files.b.length === 4 ? [
+        getBoothFileUrl(id, meta.files.b[0]),
+        getBoothFileUrl(id, meta.files.b[1]),
+        getBoothFileUrl(id, meta.files.b[2]),
+        getBoothFileUrl(id, meta.files.b[3])
+      ] : null;
       res.setHeader("Cache-Control", "no-store");
       res.json({
         ...meta,
@@ -823,6 +833,7 @@ function createApiApp() {
           coverUrl
         },
         photoUrls,
+        photoUrlsB,
         audioUrl,
         poseAudioUrls,
         storageMode: getStorageMode()
@@ -832,6 +843,115 @@ function createApiApp() {
       res.status(500).json({ error: "Could not load this photo booth session." });
     }
   });
+  app2.post(
+    "/api/booth/:id/complete",
+    (req, res, next) => {
+      const contentLen = Number(req.headers["content-length"] || 0);
+      if (contentLen > MAX_TOTAL_REQUEST_BYTES) {
+        res.status(413).json({ error: "Upload exceeds the maximum allowed size." });
+        return;
+      }
+      upload.fields([
+        { name: "b1", maxCount: 1 },
+        { name: "b2", maxCount: 1 },
+        { name: "b3", maxCount: 1 },
+        { name: "b4", maxCount: 1 }
+      ])(req, res, (err) => {
+        if (err instanceof multer.MulterError) {
+          res.status(413).json({ error: "One of the uploaded files is too large." });
+          return;
+        }
+        if (err) {
+          res.status(400).json({ error: "Could not parse uploaded files." });
+          return;
+        }
+        next();
+      });
+    },
+    async (req, res) => {
+      try {
+        const id = String(req.params.id || "");
+        if (!isValidBoothId(id)) {
+          res.status(400).json({ error: "Invalid booth link." });
+          return;
+        }
+        const dataFile = await getBoothFile(id, "data.json");
+        if (!dataFile) {
+          res.status(404).json({ error: "This photo booth session no longer exists." });
+          return;
+        }
+        const filesMap = req.files || {};
+        const frameBuffers = [];
+        for (let i = 1; i <= 4; i++) {
+          const f = filesMap[`b${i}`]?.[0];
+          if (!f) {
+            res.status(400).json({ error: `Missing partner photo frame ${i}.` });
+            return;
+          }
+          if (f.size > MAX_IMAGE_BYTES) {
+            res.status(413).json({ error: `Partner photo frame ${i} exceeds the 1.5 MB limit.` });
+            return;
+          }
+          if (!isValidWebpMagic(f.buffer)) {
+            res.status(400).json({ error: `Partner photo frame ${i} must be a valid WebP image.` });
+            return;
+          }
+          frameBuffers.push(f.buffer);
+        }
+        let parsedMeta = {};
+        if (typeof req.body?.meta === "string") {
+          try {
+            parsedMeta = JSON.parse(req.body.meta);
+          } catch {
+            res.status(400).json({ error: "Invalid metadata." });
+            return;
+          }
+        }
+        const meta = JSON.parse(dataFile.buffer.toString("utf-8"));
+        const nameB = sanitizeText(parsedMeta.nameB, 40) || meta.nameB || "";
+        const cityB = sanitizeText(parsedMeta.cityB, 40) || meta.cityB || "";
+        const completedAt = (/* @__PURE__ */ new Date()).toISOString();
+        const updatedMeta = {
+          ...meta,
+          completedAt,
+          ...nameB ? { nameB } : {},
+          ...cityB ? { cityB } : {},
+          files: {
+            ...meta.files,
+            b: ["b1.webp", "b2.webp", "b3.webp", "b4.webp"]
+          }
+        };
+        await Promise.all([
+          putBoothFile(id, "b1.webp", frameBuffers[0], "image/webp"),
+          putBoothFile(id, "b2.webp", frameBuffers[1], "image/webp"),
+          putBoothFile(id, "b3.webp", frameBuffers[2], "image/webp"),
+          putBoothFile(id, "b4.webp", frameBuffers[3], "image/webp"),
+          putBoothFile(
+            id,
+            "data.json",
+            Buffer.from(JSON.stringify(updatedMeta, null, 2)),
+            "application/json; charset=utf-8"
+          )
+        ]);
+        const photoUrlsB = [
+          getBoothFileUrl(id, "b1.webp"),
+          getBoothFileUrl(id, "b2.webp"),
+          getBoothFileUrl(id, "b3.webp"),
+          getBoothFileUrl(id, "b4.webp")
+        ];
+        res.status(200).json({
+          ok: true,
+          completedAt,
+          nameB: updatedMeta.nameB || "",
+          cityB: updatedMeta.cityB || "",
+          photoUrlsB
+        });
+      } catch (err) {
+        console.error("Error completing booth:", err);
+        res.status(500).json({ error: "Could not save your partner photos." });
+      }
+    }
+  );
   app2.get("/api/booth/:id/file/:name", async (req, res) => {
     try {
       const id = String(req.params.id || "");

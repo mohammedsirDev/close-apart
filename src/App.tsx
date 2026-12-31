@@ -48,6 +48,39 @@ export default function App() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [partnerPhotoUrls, setPartnerPhotoUrls] = useState<[string, string, string, string] | null>(null);
+  const [checkingPartner, setCheckingPartner] = useState(false);
+
+  const checkPartnerStatus = async (id: string) => {
+    setCheckingPartner(true);
+    try {
+      const res = await fetch(`/api/booth/${encodeURIComponent(id)}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as { photoUrlsB?: [string, string, string, string] | null };
+      if (data.photoUrlsB && data.photoUrlsB.length === 4) {
+        setPartnerPhotoUrls(data.photoUrlsB);
+      }
+    } catch {
+      // Quiet retry on next poll
+    } finally {
+      setCheckingPartner(false);
+    }
+  };
+
+  useEffect(() => {
+    if (boothId || step !== 'share' || !createdId || partnerPhotoUrls) return;
+    let active = true;
+    const poll = async () => {
+      if (!active || document.visibilityState === 'hidden') return;
+      await checkPartnerStatus(createdId);
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [boothId, step, createdId, partnerPhotoUrls]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -78,6 +111,7 @@ export default function App() {
     setNameA('');
     setCityA('');
     setCreatedId(null);
+    setPartnerPhotoUrls(null);
     setUploadError(null);
     setConfirmDelete(false);
     setStep('song');
@@ -137,6 +171,7 @@ export default function App() {
         return;
       }
       setCreatedId(data.id);
+      setPartnerPhotoUrls(null);
       setStorageMode(data.storageMode || null);
       setStorageEphemeral(Boolean(data.ephemeral));
       setStep('share');
@@ -519,16 +554,33 @@ export default function App() {
                 </svg>
 
                 <h2 className="font-sans text-4xl font-extrabold uppercase leading-[0.94] tracking-[-0.03em] text-[#171614] sm:text-5xl">
-                  {createdId ? 'LINK READY TO SEND' : "THAT DIDN'T SEND"}
+                  {partnerPhotoUrls
+                    ? 'STRIP READY!'
+                    : createdId
+                      ? 'LINK READY TO SEND'
+                      : "THAT DIDN'T SEND"}
                 </h2>
 
                 <p className="max-w-xs text-sm leading-relaxed text-[#171614]/72">
-                  {createdId
-                    ? 'Send this link to your favorite person. When they open it, they hear the exact same part of your song and shoot the right half.'
-                    : uploadError || 'Check your connection and try again.'}
+                  {partnerPhotoUrls
+                    ? 'Your partner finished their half! Open your completed strip to print and download both the photo and full video with song.'
+                    : createdId
+                      ? 'Send this link to your favorite person. When they open it, they hear the exact same part of your song and shoot the right half.'
+                      : uploadError || 'Check your connection and try again.'}
                 </p>
                 {createdId ? (
                   <div className="space-y-4 pt-2">
+                    {partnerPhotoUrls && (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/s/${createdId}`)}
+                        className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-sm bg-[#171614] px-5 text-xs font-bold uppercase tracking-wider text-[#FAF6EE] transition-colors hover:bg-[#33302B]"
+                      >
+                        Open Completed Strip &amp; Download
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    )}
+
                     <div className="flex flex-col gap-2">
                       <input
                         type="text"
@@ -541,7 +593,11 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => void handleCopyShareLink()}
-                          className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-sm bg-[#171614] px-4 text-xs font-bold uppercase tracking-wider text-[#FAF6EE] transition-colors hover:bg-[#33302B] whitespace-nowrap"
+                          className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-sm px-4 text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap ${
+                            partnerPhotoUrls
+                              ? 'border border-[#171614]/30 bg-white text-[#171614] hover:bg-[#FAF8F4]'
+                              : 'bg-[#171614] text-[#FAF6EE] hover:bg-[#33302B]'
+                          }`}
                         >
                           {copiedLink ? (
                             <>
@@ -567,9 +623,21 @@ export default function App() {
                           </button>
                         )}
                       </div>
-                      <p className="text-xs text-[#171614]/60">
-                        Your combined photo &amp; video with song unlock once your partner finishes their half.
-                      </p>
+                      {!partnerPhotoUrls && (
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#171614]/60">
+                          <span>
+                            Your combined photo &amp; video unlock here automatically when your partner finishes.
+                          </span>
+                          <button
+                            type="button"
+                            disabled={checkingPartner}
+                            onClick={() => void checkPartnerStatus(createdId)}
+                            className="font-semibold underline underline-offset-2 hover:text-[#171614] disabled:opacity-50"
+                          >
+                            {checkingPartner ? 'Checking…' : 'Check now'}
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 text-xs font-medium text-[#171614]/65">
@@ -579,7 +647,7 @@ export default function App() {
                         className="inline-flex items-center gap-1 underline decoration-[#171614]/30 underline-offset-4 transition-colors hover:text-[#171614]"
                       >
                         <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        Preview partner view
+                        {partnerPhotoUrls ? 'Open shared strip' : 'Preview partner view'}
                       </button>
 
                       {confirmDelete ? (
@@ -671,13 +739,21 @@ export default function App() {
                         ) : (
                           <div className="bg-[#0E0E0D]" />
                         )}
-                        <div className="flex items-center justify-center bg-[#0E0E0D]">
-                          {i === 0 && (
-                            <span className="font-mono text-[10px] uppercase tracking-wider text-[#FAF6EE]/30">
-                              waiting
-                            </span>
-                          )}
-                        </div>
+                        {partnerPhotoUrls?.[i] ? (
+                          <img
+                            src={partnerPhotoUrls[i]}
+                            alt={`Partner pose ${i + 1}`}
+                            className="h-full w-full object-cover grayscale contrast-[1.16]"
+                          />
+                        ) : (
+                          <div className="flex items-center justify-center bg-[#0E0E0D]">
+                            {i === 0 && (
+                              <span className="font-mono text-[10px] uppercase tracking-wider text-[#FAF6EE]/30">
+                                waiting
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <div
                           aria-hidden="true"
                           className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/15"
