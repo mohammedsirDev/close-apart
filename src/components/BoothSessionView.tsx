@@ -3,6 +3,8 @@ import {
   Check,
   Download,
   Loader2,
+  Pause,
+  Play,
   Share2,
   Trash2,
 } from 'lucide-react';
@@ -29,6 +31,7 @@ interface BoothSessionViewProps {
 
 export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
   const [booth, setBooth] = useState<BoothResponse | null>(null);
+  const [resolvedAudioUrl, setResolvedAudioUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,6 +61,10 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
   const [deleting, setDeleting] = useState(false);
   const [deleted, setDeleted] = useState(false);
 
+  // Darkroom Studio song replay controls
+  const studioAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [studioPlaying, setStudioPlaying] = useState(false);
+
   useEffect(() => {
     let active = true;
     const load = async () => {
@@ -70,7 +77,45 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
           if (active) setError(data.error || 'Could not load this photo booth link.');
           return;
         }
-        if (active) setBooth(data);
+        if (active) {
+          setBooth(data);
+          setResolvedAudioUrl(data.audioUrl || null);
+        }
+
+        // Browser-side CORS fallback if the server couldn't refresh the preview URL
+        if (!data.audioUrl && data.song && data.song.source !== 'custom') {
+          try {
+            let fallbackUrl: string | null = null;
+            if (data.song.source === 'itunes' && data.song.itunesId) {
+              const lookupRes = await fetch(
+                `https://itunes.apple.com/lookup?id=${encodeURIComponent(String(data.song.itunesId))}&entity=song`
+              );
+              if (lookupRes.ok) {
+                const lookupJson = (await lookupRes.json()) as {
+                  results?: Array<{ previewUrl?: string }>;
+                };
+                fallbackUrl = lookupJson.results?.find((t) => Boolean(t.previewUrl))?.previewUrl || null;
+              }
+            }
+            if (!fallbackUrl && data.song.title) {
+              const term = `${data.song.title} ${data.song.artist || ''}`.trim();
+              const searchRes = await fetch(
+                `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=3`
+              );
+              if (searchRes.ok) {
+                const searchJson = (await searchRes.json()) as {
+                  results?: Array<{ previewUrl?: string }>;
+                };
+                fallbackUrl = searchJson.results?.find((t) => Boolean(t.previewUrl))?.previewUrl || null;
+              }
+            }
+            if (active && fallbackUrl) {
+              setResolvedAudioUrl(fallbackUrl);
+            }
+          } catch {
+            // Keep silent if offline or blocked
+          }
+        }
       } catch {
         if (active) setError('Could not connect to load this strip.');
       } finally {
@@ -82,6 +127,55 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
       active = false;
     };
   }, [boothId]);
+
+  useEffect(() => {
+    if (mode !== 'studio' || !resolvedAudioUrl || !booth) {
+      if (studioAudioRef.current) {
+        studioAudioRef.current.pause();
+        studioAudioRef.current = null;
+      }
+      setStudioPlaying(false);
+      return;
+    }
+    const el = new Audio(resolvedAudioUrl);
+    el.preload = 'auto';
+    el.addEventListener('play', () => setStudioPlaying(true));
+    el.addEventListener('pause', () => setStudioPlaying(false));
+    el.addEventListener('ended', () => setStudioPlaying(false));
+    studioAudioRef.current = el;
+    return () => {
+      el.pause();
+      studioAudioRef.current = null;
+      setStudioPlaying(false);
+    };
+  }, [mode, resolvedAudioUrl, booth]);
+
+  const toggleStudioSong = () => {
+    const el = studioAudioRef.current;
+    if (!el || !booth) return;
+    if (studioPlaying) {
+      el.pause();
+      return;
+    }
+    const offset = Math.max(0, booth.song.startSec ?? 0);
+    const applySeek = () => {
+      try {
+        if (Number.isFinite(el.duration) && el.duration > 1) {
+          el.currentTime = Math.min(el.duration - 0.5, offset);
+        } else {
+          el.currentTime = offset;
+        }
+      } catch {
+        // Ignore seek errors
+      }
+    };
+    if (el.readyState >= 1) {
+      applySeek();
+    } else {
+      el.addEventListener('loadedmetadata', applySeek, { once: true });
+    }
+    void el.play().catch(() => setStudioPlaying(false));
+  };
 
   const rightUrls = useMemo(() => {
     if (framesB.some((f) => !f)) return null;
@@ -246,7 +340,7 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
           role="B"
           songTitle={booth.song.title}
           songArtist={booth.song.artist}
-          audioUrl={booth.audioUrl}
+          audioUrl={resolvedAudioUrl}
           startSec={booth.song.startSec ?? 0}
           durationSec={booth.song.durationSec}
           partnerPhotoUrls={booth.photoUrls}
@@ -275,14 +369,35 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setMode('shoot')}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#FAF6EE]/16 px-4 py-2 text-xs font-medium text-[#FAF6EE]/82 transition-colors hover:border-[#E8D5B7] hover:text-[#FAF6EE] whitespace-nowrap shrink-0"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          Retake poses
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {resolvedAudioUrl && (
+            <button
+              type="button"
+              onClick={toggleStudioSong}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E8D5B7]/45 bg-[#E8D5B7]/12 px-4 py-2 text-xs font-medium text-[#E8D5B7] transition-colors hover:bg-[#E8D5B7]/20 whitespace-nowrap shrink-0"
+            >
+              {studioPlaying ? (
+                <>
+                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                  Pause song
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  Play song
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setMode('shoot')}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#FAF6EE]/16 px-4 py-2 text-xs font-medium text-[#FAF6EE]/82 transition-colors hover:border-[#E8D5B7] hover:text-[#FAF6EE] whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Retake poses
+          </button>
+        </div>
       </div>
 
       {/* 2-column Darkroom Studio layout */}

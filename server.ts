@@ -524,21 +524,34 @@ export function createApiApp() {
         if (s.source === 'deezer' && s.deezerId) {
           try {
             const fresh = await fetchDeezerTrackById(String(s.deezerId));
-            if (fresh) {
-              return { url: fresh.previewUrl || null, cover: fresh.coverUrl || s.coverUrl };
+            if (fresh?.previewUrl) {
+              return { url: fresh.previewUrl, cover: fresh.coverUrl || s.coverUrl };
             }
           } catch {
-            return { url: null, cover: s.coverUrl };
+            // Fall through to iTunes search fallback
           }
         }
         if (s.source === 'itunes' && s.itunesId) {
           try {
             const fresh = await fetchItunesTrackById(String(s.itunesId));
-            if (fresh) {
-              return { url: fresh.previewUrl || null, cover: fresh.coverUrl || s.coverUrl };
+            if (fresh?.previewUrl) {
+              return { url: fresh.previewUrl, cover: fresh.coverUrl || s.coverUrl };
             }
           } catch {
-            return { url: null, cover: s.coverUrl };
+            // Fall through to iTunes search fallback
+          }
+        }
+        // Fallback: search iTunes by title + artist so shared links still play audio
+        if (s.title && s.title !== 'Untitled song') {
+          try {
+            const query = `${s.title} ${s.artist && s.artist !== 'Unknown artist' ? s.artist : ''}`.trim();
+            const matches = await searchItunesTracks(query, 3);
+            const best = matches.find((t) => Boolean(t.previewUrl));
+            if (best?.previewUrl) {
+              return { url: best.previewUrl, cover: s.coverUrl || best.coverUrl };
+            }
+          } catch {
+            // Browser will also attempt direct iTunes CORS fallback
           }
         }
         return { url: null, cover: s.coverUrl };

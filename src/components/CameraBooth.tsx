@@ -7,6 +7,8 @@ import {
   Loader2,
   Monitor,
   Music,
+  Pause,
+  Play,
   RotateCcw,
 } from 'lucide-react';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
@@ -179,36 +181,41 @@ function SeamPoseGuide({
     );
   }
 
-  // Blow a kiss — subtle curved hand + tiny floating heart heading toward the center seam
+  // Blow a kiss — clear open cupped hand with soft kiss trail + heart heading toward the center seam
   return (
     <div
       aria-hidden="true"
       className={`pointer-events-none absolute inset-y-0 flex items-center ${
-        isRightSide ? 'left-3 justify-start' : 'right-3 justify-end'
+        isRightSide ? 'left-2 justify-start' : 'right-2 justify-end'
       }`}
-      style={{ paddingTop: '8%' }}
+      style={{ paddingTop: '6%' }}
     >
       <svg
-        viewBox="0 0 86 78"
+        viewBox="0 0 92 84"
         fill="none"
-        className={`h-[34%] max-h-[92px] min-h-[54px] w-auto opacity-92 drop-shadow-[0_2px_6px_rgba(0,0,0,0.92)] ${mirror}`}
+        className={`h-[38%] max-h-[104px] min-h-[58px] w-auto opacity-92 drop-shadow-[0_2px_6px_rgba(0,0,0,0.92)] ${mirror}`}
       >
-        {/* Subtle cupped open palm blowing a kiss toward the seam */}
+        {/* Cupped hand blowing a kiss toward the center seam */}
         <path
-          d="M12 62 C18 46 30 44 44 50 C49 52 50 58 45 61 L26 67 C20 69 10 67 12 62 Z"
-          fill="rgba(255,255,255,0.12)"
+          d="M10 66 C14 55 24 47 36 47 C42 47 47 49 51 53 C46 56 42 57 36 58 L46 61 C42 66 30 72 16 72 C11 72 8 70 10 66 Z"
+          fill="rgba(255,255,255,0.14)"
           stroke="#FFFFFF"
-          strokeWidth="2.8"
+          strokeWidth="2.6"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        {/* Tiny kiss trail dots toward center line */}
-        <circle cx="55" cy="40" r="2" fill="rgba(255,255,255,0.65)" />
-        <circle cx="62" cy="33" r="2.2" fill="rgba(255,255,255,0.8)" />
-        {/* Crisp small floating heart heading into the seam */}
+        {/* Kiss breeze trail toward center line */}
         <path
-          d="M72 30 C72 23 64 21 64 27 C64 31 72 36 72 36 C72 36 80 31 80 27 C80 21 72 23 72 30 Z"
-          fill="rgba(255,255,255,0.22)"
+          d="M52 44 C56 40 60 36 65 32"
+          stroke="rgba(255,255,255,0.75)"
+          strokeWidth="2"
+          strokeDasharray="3 4"
+          strokeLinecap="round"
+        />
+        {/* Floating heart heading into the seam */}
+        <path
+          d="M76 28 C76 20 66 19 66 26 C66 31 76 38 76 38 C76 38 86 31 86 26 C86 19 76 20 76 28 Z"
+          fill="rgba(255,255,255,0.28)"
           stroke="#FFFFFF"
           strokeWidth="2.4"
           strokeLinejoin="round"
@@ -311,6 +318,7 @@ export function CameraBooth({
   const [ghostSeam, setGhostSeam] = useState(true);
   const [showGuides, setShowGuides] = useState(true);
   const [bwPreview, setBwPreview] = useState(true);
+  const [isSongPlaying, setIsSongPlaying] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   // Evenly split remaining song length across the 4 poses
@@ -323,31 +331,72 @@ export function CameraBooth({
     framesRef.current = frames;
   }, [frames]);
 
+  const playFromOffset = (el: HTMLAudioElement, seekAt: number) => {
+    const safeSeek = Math.min(Math.max(0, durationSec - 0.5), Math.max(0, seekAt));
+    const applySeek = () => {
+      try {
+        if (Number.isFinite(el.duration) && el.duration > 1) {
+          el.currentTime = Math.min(el.duration - 0.5, safeSeek);
+        } else {
+          el.currentTime = safeSeek;
+        }
+      } catch {
+        // Ignore seek errors on streaming sources
+      }
+    };
+    if (el.readyState >= 1) {
+      applySeek();
+    } else {
+      el.addEventListener('loadedmetadata', applySeek, { once: true });
+    }
+    return el.play();
+  };
+
   // Preload single shared song; only loop if the user manually picked a timer longer than the clip
   useEffect(() => {
     if (!audioUrl) {
       audioRef.current = null;
+      setIsSongPlaying(false);
       return;
     }
     const el = new Audio(audioUrl);
     el.preload = 'auto';
+    el.addEventListener('play', () => setIsSongPlaying(true));
+    el.addEventListener('pause', () => setIsSongPlaying(false));
     el.addEventListener('ended', () => {
       if (!cancelledRef.current && paceMode !== 'song') {
-        try {
-          el.currentTime = startSec;
-          void el.play().catch(() => {});
-        } catch {
-          // Ignore seek errors
-        }
+        void playFromOffset(el, startSec).catch(() => setIsSongPlaying(false));
+      } else {
+        setIsSongPlaying(false);
       }
     });
     audioRef.current = el;
 
+    // For the partner opening a shared link, try starting the song immediately
+    // (if the browser blocks autoplay, the Play button right in the header starts it in one tap)
+    if (role === 'B') {
+      void playFromOffset(el, startSec).catch(() => setIsSongPlaying(false));
+    }
+
     return () => {
       el.pause();
       audioRef.current = null;
+      setIsSongPlaying(false);
     };
-  }, [audioUrl, startSec, paceMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audioUrl, startSec, paceMode, role]);
+
+  const toggleSongPreview = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (isSongPlaying) {
+      el.pause();
+      return;
+    }
+    void playFromOffset(el, startSec).catch(() => {
+      setStatusMessage('Tap Start or Play again to hear the song.');
+    });
+  };
 
   // Start camera with audio: false (iOS Safari fix: keeps music loud out of bottom speaker)
   const startCamera = async () => {
@@ -477,18 +526,13 @@ export function CameraBooth({
       onFramesChange(cleared);
     }
 
-    // Play straight from chosen startSec inside the user gesture (iOS Safari requirement)
+    // Play straight from chosen startSec inside the user gesture (safe even before metadata finishes loading)
     if (audioRef.current) {
-      try {
-        const seekAt =
-          onlyIndex !== null && paceMode === 'song'
-            ? startSec + onlyIndex * paceSeconds
-            : startSec;
-        audioRef.current.currentTime = Math.min(Math.max(0, durationSec - 1), seekAt);
-        void audioRef.current.play().catch(() => {});
-      } catch {
-        // Ignore seek errors before metadata finishes loading
-      }
+      const seekAt =
+        onlyIndex !== null && paceMode === 'song'
+          ? startSec + onlyIndex * paceSeconds
+          : startSec;
+      void playFromOffset(audioRef.current, seekAt).catch(() => {});
     }
 
     void (async () => {
@@ -615,10 +659,31 @@ export function CameraBooth({
                 {statusHeadline}
               </h2>
             </div>
-            <p className="inline-flex items-center gap-1.5 font-mono text-xs tabular-nums text-[#171614]/65">
-              <Music className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{paceSeconds}s / pose</span>
-            </p>
+            <div className="flex items-center gap-2">
+              {audioUrl && (
+                <button
+                  type="button"
+                  onClick={toggleSongPreview}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-sm border border-[#171614]/25 bg-white/80 px-3 text-[11px] font-semibold text-[#171614] transition-colors hover:bg-white whitespace-nowrap"
+                >
+                  {isSongPlaying ? (
+                    <>
+                      <Pause className="h-3 w-3" aria-hidden="true" />
+                      Pause song
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3 w-3" aria-hidden="true" />
+                      Play song
+                    </>
+                  )}
+                </button>
+              )}
+              <p className="inline-flex items-center gap-1.5 font-mono text-xs tabular-nums text-[#171614]/65">
+                <Music className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{paceSeconds}s / pose</span>
+              </p>
+            </div>
           </div>
 
           <p className="text-sm text-[#171614]/75">{statusSub}</p>
