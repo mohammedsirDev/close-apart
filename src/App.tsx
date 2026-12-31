@@ -2,21 +2,18 @@ import {
   ArrowRight,
   Check,
   Copy,
-  Download,
   ExternalLink,
   Loader2,
   Share2,
   Trash2,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BoothSessionView } from './components/BoothSessionView';
 import { CameraBooth } from './components/CameraBooth';
 import { InAppGuard } from './components/InAppGuard';
 import { SongPicker } from './components/SongPicker';
-import { BACKDROP_PRESETS } from './lib/background';
 import { POSE_EXAMPLE_IMAGES, POSE_PROMPTS } from './lib/poses';
-import { canvasToPngBlob, renderPhotoStrip } from './lib/stitch';
-import type { BackdropPreset, CapturedFrame, SelectedSong } from './types';
+import type { CapturedFrame, SelectedSong } from './types';
 
 type CreatorStep = 'home' | 'song' | 'shoot' | 'share';
 
@@ -51,13 +48,6 @@ export default function App() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-
-  // Person A combined-strip preview & download state
-  const shareCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [shareBackdrop, setShareBackdrop] = useState<BackdropPreset>('curtain');
-  const [shareRendering, setShareRendering] = useState(false);
-  const [shareSaving, setShareSaving] = useState(false);
-  const [shareDownloaded, setShareDownloaded] = useState(false);
 
   useEffect(() => {
     const onPopState = () => {
@@ -195,62 +185,6 @@ export default function App() {
       setUploadError('Could not delete session right now.');
     } finally {
       setDeleting(false);
-    }
-  };
-
-  useEffect(() => {
-    if (step !== 'share' || !shareCanvasRef.current || !selectedSong) return;
-    if (framesA.some((f) => !f)) return;
-    let cancelled = false;
-    const draw = async () => {
-      setShareRendering(true);
-      try {
-        await renderPhotoStrip(shareCanvasRef.current!, {
-          leftUrls: framesA.map((f) => f?.url || null),
-          rightUrls: [null, null, null, null],
-          filter: 'bw',
-          backdrop: shareBackdrop,
-          theme: 'cream',
-          sprockets: false,
-          nameA: nameA.trim() || 'First half',
-          nameB: 'Second half',
-          cityA: cityA.trim() || 'Somewhere',
-          cityB: 'Your city',
-          songTitle: selectedSong.title,
-          songArtist: selectedSong.artist,
-        });
-      } catch {
-        // Leave previous preview visible
-      } finally {
-        if (!cancelled) setShareRendering(false);
-      }
-    };
-    void draw();
-    return () => {
-      cancelled = true;
-    };
-  }, [step, framesA, selectedSong, shareBackdrop, nameA, cityA]);
-
-  const handleDownloadShareStrip = async () => {
-    const canvas = shareCanvasRef.current;
-    if (!canvas) return;
-    setShareSaving(true);
-    try {
-      const blob = await canvasToPngBlob(canvas);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `close-apart-${createdId || 'strip'}.png`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-      setShareDownloaded(true);
-      window.setTimeout(() => setShareDownloaded(false), 2400);
-    } catch {
-      setUploadError('Could not download the photo right now.');
-    } finally {
-      setShareSaving(false);
     }
   };
 
@@ -632,57 +566,10 @@ export default function App() {
                             Share
                           </button>
                         )}
-
-                        <button
-                          type="button"
-                          disabled={shareSaving || shareRendering}
-                          onClick={() => void handleDownloadShareStrip()}
-                          className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-sm border border-[#171614]/35 bg-white px-4 text-xs font-bold uppercase tracking-wider text-[#171614] transition-colors hover:bg-[#E8D5B7] disabled:opacity-50 whitespace-nowrap"
-                        >
-                          {shareSaving ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                          ) : shareDownloaded ? (
-                            <>
-                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                              Saved PNG
-                            </>
-                          ) : (
-                            <>
-                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                              Download Photo
-                            </>
-                          )}
-                        </button>
                       </div>
-
-                      {/* Quick shared backdrop selector for the strip preview & PNG download */}
-                      <div className="space-y-1.5 pt-1">
-                        <p className="font-mono text-[10px] uppercase tracking-wider text-[#171614]/55">
-                          Backdrop
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {BACKDROP_PRESETS.map((b) => (
-                            <button
-                              key={b.id}
-                              type="button"
-                              onClick={() => setShareBackdrop(b.id)}
-                              aria-pressed={shareBackdrop === b.id}
-                              className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-sm border px-2.5 text-[11px] font-medium transition-colors ${
-                                shareBackdrop === b.id
-                                  ? 'border-[#171614] bg-[#171614] text-[#FAF6EE]'
-                                  : 'border-[#171614]/20 bg-white/75 text-[#171614]/75 hover:border-[#171614]/50'
-                              }`}
-                            >
-                              <span
-                                aria-hidden="true"
-                                className="h-2.5 w-2.5 rounded-full border border-black/20"
-                                style={{ background: b.swatch }}
-                              />
-                              {b.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                      <p className="text-xs text-[#171614]/60">
+                        Your combined photo &amp; video with song unlock once your partner finishes their half.
+                      </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 text-xs font-medium text-[#171614]/65">
@@ -765,19 +652,39 @@ export default function App() {
                 )}
               </div>
 
-              {/* Right: Live downloadable 1-image torn-edge strip */}
-              <div className="flex flex-col items-center gap-3 md:col-span-7">
-                <div className="relative w-full max-w-[380px] overflow-hidden rounded-sm shadow-[0_22px_54px_rgba(20,18,15,0.28)]">
-                  <canvas
-                    ref={shareCanvasRef}
-                    className="block h-auto w-full"
-                    aria-label="Your 4-pose photo strip ready to download"
-                  />
-                  {shareRendering && (
-                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/35 backdrop-blur-[2px]">
-                      <Loader2 className="h-5 w-5 animate-spin text-[#FAF6EE]" aria-hidden="true" />
-                    </div>
-                  )}
+              {/* Right: Vertical torn-edge 4-row strip showing left half + waiting right half */}
+              <div className="flex justify-center md:col-span-7">
+                <div className="relative w-full max-w-[380px] p-4 sm:p-[18px]">
+                  <div className="torn-paper-bg-light" aria-hidden="true" />
+                  <div className="relative z-10 flex flex-col gap-3.5 sm:gap-4">
+                    {framesA.map((frame, i) => (
+                      <div
+                        key={i}
+                        className="relative grid aspect-[8/5] w-full grid-cols-2 overflow-hidden bg-[#0E0E0D]"
+                      >
+                        {frame ? (
+                          <img
+                            src={frame.url}
+                            alt={`Your pose ${i + 1}`}
+                            className="h-full w-full object-cover grayscale contrast-[1.16]"
+                          />
+                        ) : (
+                          <div className="bg-[#0E0E0D]" />
+                        )}
+                        <div className="flex items-center justify-center bg-[#0E0E0D]">
+                          {i === 0 && (
+                            <span className="font-mono text-[10px] uppercase tracking-wider text-[#FAF6EE]/30">
+                              waiting
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/15"
+                        />
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>

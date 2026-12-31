@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   Check,
   Download,
+  Film,
   Loader2,
   Pause,
   Play,
@@ -17,6 +18,7 @@ import {
   renderPhotoStrip,
   STRIP_THEMES,
 } from '../lib/stitch';
+import { type RenderedVideoResult, renderPhotoStripVideo } from '../lib/video';
 import type {
   BackdropPreset,
   BoothResponse,
@@ -26,6 +28,7 @@ import type {
 } from '../types';
 import { CameraBooth } from './CameraBooth';
 import { LoadingScreen3D } from './LoadingScreen3D';
+import { VideoExportModal } from './VideoExportModal';
 
 interface BoothSessionViewProps {
   boothId: string;
@@ -60,6 +63,10 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
   const [renderError, setRenderError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [sharedFeedback, setSharedFeedback] = useState<string | null>(null);
+  const [makingVideo, setMakingVideo] = useState(false);
+  const [videoProgress, setVideoProgress] = useState(0);
+  const [videoStage, setVideoStage] = useState('');
+  const [generatedVideo, setGeneratedVideo] = useState<RenderedVideoResult | null>(null);
 
   // Delete session state
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -253,6 +260,49 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
     } finally {
       setSaving(false);
       window.setTimeout(() => setSharedFeedback(null), 2600);
+    }
+  };
+
+  const handleMakeVideo = async () => {
+    if (!booth || !rightUrls) return;
+    setMakingVideo(true);
+    setVideoProgress(5);
+    setVideoStage('Preparing video…');
+    setRenderError(null);
+    if (studioAudioRef.current && studioPlaying) {
+      studioAudioRef.current.pause();
+    }
+    try {
+      const result = await renderPhotoStripVideo({
+        leftUrls: booth.photoUrls,
+        rightUrls,
+        filter,
+        backdrop,
+        swapSides,
+        theme,
+        sprockets,
+        nameA: swapSides ? nameB || 'Second half' : booth.nameA,
+        nameB: swapSides ? booth.nameA : nameB || 'Second half',
+        cityA: swapSides ? cityB || 'Your city' : booth.cityA,
+        cityB: swapSides ? booth.cityA : cityB || 'Your city',
+        songTitle: booth.song.title,
+        songArtist: booth.song.artist,
+        audioUrl: resolvedAudioUrl,
+        startSec: booth.song.startSec ?? 0,
+        durationSec: booth.song.durationSec,
+        onProgress: (pct, stage) => {
+          setVideoProgress(pct);
+          setVideoStage(stage);
+        },
+      });
+      if (generatedVideo) URL.revokeObjectURL(generatedVideo.url);
+      setGeneratedVideo(result);
+    } catch (err) {
+      setRenderError(
+        err instanceof Error ? err.message : 'Could not create the video right now.'
+      );
+    } finally {
+      setMakingVideo(false);
     }
   };
 
@@ -616,49 +666,72 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
             </div>
           </div>
 
-          {/* Primary Download Photo + optional Share actions */}
-          <div className="flex flex-col gap-2.5 sm:flex-row">
+          {/* Primary Download Video (with song) + PNG Photo & Share actions */}
+          <div className="space-y-2.5">
             <button
               type="button"
-              disabled={saving || rendering}
-              onClick={() => void handleDownloadPhoto()}
-              className="flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#FAF6EE] px-5 py-3 text-sm font-semibold text-[#0C0C0B] transition-colors hover:bg-[#E8D5B7] disabled:opacity-50"
+              disabled={makingVideo || rendering || saving}
+              onClick={() => void handleMakeVideo()}
+              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-[#FAF6EE] px-5 py-3 text-sm font-semibold text-[#0C0C0B] transition-colors hover:bg-[#E8D5B7] disabled:opacity-60"
             >
-              {saving ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : sharedFeedback === 'Downloaded' ? (
+              {makingVideo ? (
                 <>
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                  Photo Saved
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <span>
+                    {videoStage || 'Creating video…'} {videoProgress}%
+                  </span>
                 </>
               ) : (
                 <>
-                  <Download className="h-4 w-4" aria-hidden="true" />
-                  Download Photo
+                  <Film className="h-4 w-4" aria-hidden="true" />
+                  <span>Download Video with Song</span>
                 </>
               )}
             </button>
 
-            {typeof navigator !== 'undefined' && 'share' in navigator && (
+            <div className="flex flex-col gap-2.5 sm:flex-row">
               <button
                 type="button"
-                disabled={saving || rendering}
-                onClick={() => void handleShareStrip()}
-                className="flex min-h-[52px] items-center justify-center gap-2 rounded-xl border border-[#FAF6EE]/20 bg-[#0C0C0B] px-5 py-3 text-sm font-medium text-[#FAF6EE] transition-colors hover:border-[#E8D5B7] hover:text-[#E8D5B7] disabled:opacity-50 sm:w-auto"
+                disabled={saving || rendering || makingVideo}
+                onClick={() => void handleDownloadPhoto()}
+                className="flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl border border-[#FAF6EE]/20 bg-[#0C0C0B] px-5 py-2.5 text-xs font-medium text-[#FAF6EE] transition-colors hover:border-[#E8D5B7] hover:text-[#E8D5B7] disabled:opacity-50"
               >
-                {sharedFeedback === 'Shared' ? (
+                {saving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : sharedFeedback === 'Downloaded' ? (
                   <>
-                    <Check className="h-4 w-4" aria-hidden="true" />
-                    Shared
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    Photo Saved
                   </>
                 ) : (
                   <>
-                    <Share2 className="h-4 w-4" aria-hidden="true" />
-                    Share
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Download Photo (PNG)
                   </>
                 )}
               </button>
-            )}
+
+              {typeof navigator !== 'undefined' && 'share' in navigator && (
+                <button
+                  type="button"
+                  disabled={saving || rendering || makingVideo}
+                  onClick={() => void handleShareStrip()}
+                  className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[#FAF6EE]/20 bg-[#0C0C0B] px-5 py-2.5 text-xs font-medium text-[#FAF6EE] transition-colors hover:border-[#E8D5B7] hover:text-[#E8D5B7] disabled:opacity-50 sm:w-auto"
+                >
+                  {sharedFeedback === 'Shared' ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      Shared
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      Share PNG
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Delete immediately */}
@@ -704,6 +777,18 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
           </div>
         </div>
       </div>
+
+      {generatedVideo && (
+        <VideoExportModal
+          video={generatedVideo}
+          songTitle={booth.song.title}
+          fileNameBase={`close-apart-${booth.id}`}
+          onClose={() => {
+            URL.revokeObjectURL(generatedVideo.url);
+            setGeneratedVideo(null);
+          }}
+        />
+      )}
     </div>
   );
 }

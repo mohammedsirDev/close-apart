@@ -2,7 +2,6 @@ import {
   Camera,
   CameraOff,
   Check,
-  ImagePlus,
   Layers,
   Loader2,
   Monitor,
@@ -11,9 +10,9 @@ import {
   Play,
   RotateCcw,
 } from 'lucide-react';
-import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatSeconds } from '../lib/audio';
-import { captureCenterCroppedWebp, cropUploadedImageToWebp } from '../lib/camera';
+import { captureCenterCroppedWebp } from '../lib/camera';
 import { POSE_EXAMPLE_IMAGES, POSE_PROMPTS, type PosePrompt } from '../lib/poses';
 import type { CapturedFrame } from '../types';
 
@@ -303,8 +302,6 @@ export function CameraBooth({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const framesRef = useRef<(CapturedFrame | null)[]>(frames);
-  const fileInputsRef = useRef<(HTMLInputElement | null)[]>([null, null, null, null]);
-  const batchInputRef = useRef<HTMLInputElement | null>(null);
   const cancelledRef = useRef(false);
 
   const [cameraState, setCameraState] = useState<'starting' | 'ready' | 'blocked'>('starting');
@@ -322,7 +319,6 @@ export function CameraBooth({
   const [bwPreview, setBwPreview] = useState(true);
   const [isSongPlaying, setIsSongPlaying] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [batchUploading, setBatchUploading] = useState(false);
 
   // Evenly split remaining song length across the 4 poses
   const remainingSongSec = Math.max(10, Math.round((durationSec - startSec) * 10) / 10);
@@ -407,7 +403,7 @@ export function CameraBooth({
     setCameraError(null);
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraState('blocked');
-      setCameraError('Camera unavailable. Upload a photo on any frame below.');
+      setCameraError('Camera unavailable. Open in Safari or Chrome to shoot.');
       return;
     }
 
@@ -429,7 +425,7 @@ export function CameraBooth({
     } catch {
       setCameraState('blocked');
       setCameraError(
-        'Camera permission blocked. Open in Safari/Chrome or upload a photo on each frame.'
+        'Camera permission blocked. Allow camera access in Safari or Chrome.'
       );
     }
   };
@@ -511,7 +507,7 @@ export function CameraBooth({
 
   const startSequence = (onlyIndex: number | null = null) => {
     if (cameraState !== 'ready') {
-      setStatusMessage('Allow camera access or tap Upload on any frame.');
+      setStatusMessage('Allow camera access to start shooting.');
       return;
     }
 
@@ -551,79 +547,6 @@ export function CameraBooth({
         stopRun();
       }
     })();
-  };
-
-  const handleGalleryUpload = async (index: number, e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setStatusMessage(null);
-    try {
-      const blob = await cropUploadedImageToWebp(file);
-      const url = URL.createObjectURL(blob);
-      const next = [...framesRef.current];
-      const prev = next[index];
-      if (prev) URL.revokeObjectURL(prev.url);
-      next[index] = { blob, url, timestamp: startSec + (index + 1) * paceSeconds };
-      framesRef.current = next;
-      onFramesChange(next);
-      setFlashRow({ index, key: Date.now() + index });
-      const nextEmpty = next.findIndex((f) => !f);
-      if (nextEmpty !== -1) setActivePoseIndex(nextEmpty);
-    } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : 'Could not use that photo.');
-    } finally {
-      const input = fileInputsRef.current[index];
-      if (input) input.value = '';
-    }
-  };
-
-  const handleBatchUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const fileList = Array.from(e.target.files || []).filter((f) =>
-      f.type.startsWith('image/')
-    );
-    if (fileList.length === 0) return;
-    setStatusMessage(null);
-    setBatchUploading(true);
-    try {
-      const picked = fileList.slice(0, 4);
-      const next = [...framesRef.current];
-      const emptySlots = next
-        .map((f, i) => (f ? -1 : i))
-        .filter((i) => i !== -1);
-
-      // Fill empty slots first; if all 4 already exist or more picked than empty, fill from slot 0
-      const targetSlots =
-        emptySlots.length >= picked.length
-          ? emptySlots.slice(0, picked.length)
-          : picked.map((_, idx) => idx);
-
-      let added = 0;
-      for (let i = 0; i < picked.length; i++) {
-        const slot = targetSlots[i];
-        const blob = await cropUploadedImageToWebp(picked[i]);
-        const url = URL.createObjectURL(blob);
-        const prev = next[slot];
-        if (prev) URL.revokeObjectURL(prev.url);
-        next[slot] = { blob, url, timestamp: startSec + (slot + 1) * paceSeconds };
-        added++;
-      }
-
-      framesRef.current = next;
-      onFramesChange(next);
-      setFlashRow({ index: targetSlots[targetSlots.length - 1], key: Date.now() });
-      const nextEmpty = next.findIndex((f) => !f);
-      if (nextEmpty !== -1) setActivePoseIndex(nextEmpty);
-      setStatusMessage(
-        added === 4
-          ? '4 photos added! Ready to continue or swap any pose.'
-          : `Added ${added} photo${added === 1 ? '' : 's'}.`
-      );
-    } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : 'Could not use those photos.');
-    } finally {
-      setBatchUploading(false);
-      if (batchInputRef.current) batchInputRef.current.value = '';
-    }
   };
 
   const completedCount = frames.filter(Boolean).length;
@@ -1023,40 +946,8 @@ export function CameraBooth({
                     <Camera className="h-3.5 w-3.5" aria-hidden="true" />
                     Snap 0{targetIdx + 1} now
                   </button>
-                  <button
-                    type="button"
-                    disabled={batchUploading}
-                    onClick={() => batchInputRef.current?.click()}
-                    className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-sm border border-[#171614] bg-[#E8D5B7] px-4 text-xs font-bold uppercase tracking-wider text-[#171614] transition-colors hover:bg-[#dfc6a1] disabled:opacity-40 whitespace-nowrap"
-                  >
-                    {batchUploading ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    Upload 4 photos
-                  </button>
                 </>
               )}
-              {allCaptured && (
-                <button
-                  type="button"
-                  disabled={batchUploading || submitting}
-                  onClick={() => batchInputRef.current?.click()}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-sm border border-[#171614]/25 bg-white/80 px-3.5 text-xs font-bold uppercase tracking-wider text-[#171614] transition-colors hover:bg-white disabled:opacity-40 whitespace-nowrap"
-                >
-                  <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-                  Replace photos
-                </button>
-              )}
-              <input
-                ref={batchInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={(e) => void handleBatchUpload(e)}
-                className="sr-only"
-              />
             </div>
 
             {/* Timer selector: Song auto-split (default) + quick manual overrides */}
@@ -1255,37 +1146,17 @@ export function CameraBooth({
                         <span className="truncate font-semibold">
                           0{idx + 1} · {POSE_PROMPTS[idx].label}
                         </span>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={cameraState !== 'ready'}
-                            onClick={() => startSequence(idx)}
-                            className="inline-flex min-h-[34px] items-center gap-1 rounded-sm border border-[#171614]/18 bg-white/75 px-2 text-[11px] font-semibold text-[#171614] transition-colors hover:bg-white disabled:opacity-35"
-                          >
-                            <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                            Redo
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => fileInputsRef.current[idx]?.click()}
-                            className="inline-flex min-h-[34px] items-center gap-1 rounded-sm border border-[#171614]/25 bg-[#E8D5B7]/65 px-2.5 text-[11px] font-semibold text-[#171614] transition-colors hover:bg-[#E8D5B7]"
-                          >
-                            <ImagePlus className="h-3 w-3" aria-hidden="true" />
-                            Upload
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          disabled={cameraState !== 'ready'}
+                          onClick={() => startSequence(idx)}
+                          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-sm border border-[#171614]/18 bg-white/75 px-2.5 text-[11px] font-semibold text-[#171614] transition-colors hover:bg-white disabled:opacity-35"
+                        >
+                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                          Redo
+                        </button>
                       </div>
                     )}
-
-                    <input
-                      ref={(el) => {
-                        fileInputsRef.current[idx] = el;
-                      }}
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => void handleGalleryUpload(idx, e)}
-                      className="sr-only"
-                    />
                   </div>
                 );
               })}
