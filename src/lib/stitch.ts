@@ -275,6 +275,22 @@ export interface StitchStripOptions {
   signatureDataUrl?: string | null;
 }
 
+export function formatFullBoothTimestamp(dateInput?: string | Date): string {
+  const d = dateInput ? new Date(dateInput) : new Date();
+  const safeDate = Number.isNaN(d.getTime()) ? new Date() : d;
+  const weekday = safeDate.toLocaleDateString('en-US', { weekday: 'short' });
+  const month = safeDate.toLocaleDateString('en-US', { month: 'short' });
+  const day = String(safeDate.getDate()).padStart(2, '0');
+  const year = safeDate.getFullYear();
+  let hours = safeDate.getHours();
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12 || 12;
+  const hh = String(hours).padStart(2, '0');
+  const mm = String(safeDate.getMinutes()).padStart(2, '0');
+  const ss = String(safeDate.getSeconds()).padStart(2, '0');
+  return `${weekday}, ${month} ${day}, ${year} · ${hh}:${mm}:${ss} ${ampm}`;
+}
+
 /**
  * Renders a high-resolution 1080px-wide collaborative 4-pose photo strip onto an HTML5 canvas.
  */
@@ -302,7 +318,7 @@ export async function renderPhotoStrip(
   const hasFooterNames =
     (options.nameA.trim() && options.nameA.trim() !== 'First half') ||
     (options.nameB.trim() && options.nameB.trim() !== 'Second half');
-  const footerHeight = options.signatureDataUrl ? 250 : hasFooterNames ? 200 : 140;
+  const footerHeight = options.signatureDataUrl ? 286 : hasFooterNames ? 236 : 182;
   const stripH = topMargin + frameHeight * 4 + frameGap * 3 + footerHeight;
   const totalHeight = stripH + outerPad * 2;
 
@@ -443,15 +459,53 @@ export async function renderPhotoStrip(
   // Footer typography
   const footerStartY = contentTop + frameHeight * 4 + frameGap * 3;
   const centerX = width / 2;
-  const dateText =
-    options.dateLabel ||
-    new Date().toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+  const dateText = options.dateLabel || formatFullBoothTimestamp();
 
   let cursorY = footerStartY + 54;
+
+  const drawCuteHeart = (cx: number, cy: number, size: number, fill: string) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.beginPath();
+    ctx.moveTo(0, size * 0.42);
+    ctx.bezierCurveTo(-size * 0.92, -size * 0.08, -size * 0.62, -size * 0.85, 0, -size * 0.28);
+    ctx.bezierCurveTo(size * 0.62, -size * 0.85, size * 0.92, -size * 0.08, 0, size * 0.42);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.restore();
+  };
+
+  const drawTinySparkle = (cx: number, cy: number, r: number, fill: string) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.quadraticCurveTo(r * 0.16, -r * 0.16, r, 0);
+    ctx.quadraticCurveTo(r * 0.16, r * 0.16, 0, r);
+    ctx.quadraticCurveTo(-r * 0.16, r * 0.16, -r, 0);
+    ctx.quadraticCurveTo(-r * 0.16, -r * 0.16, 0, -r);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.restore();
+  };
+
+  const isDarkPaper = options.theme === 'obsidian';
+  const heartColor = isDarkPaper ? '#E8A598' : '#B84232';
+  const sparkleColor = isDarkPaper ? '#E8D5B7' : '#A68A6D';
+
+  // Delicate dashed keepsake divider above the footer
+  ctx.save();
+  ctx.strokeStyle = palette.inkMuted;
+  ctx.globalAlpha = 0.26;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4, 7]);
+  ctx.beginPath();
+  ctx.moveTo(contentLeft + 36, footerStartY + 14);
+  ctx.lineTo(contentLeft + pairWidth - 36, footerStartY + 14);
+  ctx.stroke();
+  ctx.restore();
 
   // Handwritten signature (optional)
   if (options.signatureDataUrl) {
@@ -487,42 +541,79 @@ export async function renderPhotoStrip(
   const showCityB = options.cityB.trim() && options.cityB.trim() !== 'Your city' ? options.cityB.trim() : '';
 
   if (showNameA || showNameB) {
-    const titleNames =
-      showNameA && showNameB ? `${showNameA} & ${showNameB}` : showNameA || showNameB;
+    const nameY = cursorY + 14;
+    ctx.font = 'italic 400 62px "Instrument Serif", Georgia, serif';
     ctx.fillStyle = palette.ink;
-    ctx.font = 'italic 400 54px "Instrument Serif", Georgia, serif';
-    ctx.fillText(titleNames, centerX, cursorY + 8);
+
+    if (showNameA && showNameB) {
+      const gap = 52;
+      const wA = ctx.measureText(showNameA).width;
+      const wB = ctx.measureText(showNameB).width;
+      const totalW = wA + gap + wB;
+      const leftEdge = centerX - totalW / 2;
+
+      ctx.textAlign = 'left';
+      ctx.fillText(showNameA, leftEdge, nameY);
+      drawCuteHeart(leftEdge + wA + gap / 2, nameY - 14, 18, heartColor);
+      ctx.fillText(showNameB, leftEdge + wA + gap, nameY);
+
+      drawTinySparkle(leftEdge - 26, nameY - 20, 8, sparkleColor);
+      drawTinySparkle(leftEdge + totalW + 26, nameY - 20, 8, sparkleColor);
+      ctx.textAlign = 'center';
+    } else {
+      const soloName = showNameA || showNameB;
+      const soloW = ctx.measureText(soloName).width;
+      ctx.fillText(soloName, centerX, nameY);
+      drawCuteHeart(centerX + soloW / 2 + 22, nameY - 15, 13, heartColor);
+      drawTinySparkle(centerX - soloW / 2 - 22, nameY - 20, 7, sparkleColor);
+    }
 
     const cityLine =
       showCityA && showCityB
-        ? `${showCityA} ↔ ${showCityB} · ${dateText}`
-        : showCityA || showCityB
-          ? `${showCityA || showCityB} · ${dateText}`
-          : dateText;
+        ? `${showCityA}  ↔  ${showCityB}`
+        : showCityA || showCityB || '';
+
+    let metaY = nameY + 38;
+    if (cityLine) {
+      ctx.fillStyle = palette.inkMuted;
+      ctx.font = '500 18px "JetBrains Mono", monospace';
+      ctx.fillText(cityLine, centerX, metaY);
+      metaY += 30;
+    }
+
+    // Full vintage timestamp: weekday, month, date, year, hour:minute:second AM/PM
     ctx.fillStyle = palette.inkMuted;
-    ctx.font = '400 20px "JetBrains Mono", monospace';
-    ctx.fillText(cityLine, centerX, cursorY + 46);
+    ctx.font = '400 17px "JetBrains Mono", monospace';
+    ctx.fillText(dateText, centerX, metaY);
 
     const songLine = options.songArtist
       ? `♪ ${options.songTitle} — ${options.songArtist}`
       : `♪ ${options.songTitle}`;
     ctx.fillStyle = palette.ink;
-    ctx.globalAlpha = 0.78;
-    ctx.font = '500 19px "Plus Jakarta Sans", sans-serif';
-    ctx.fillText(songLine.slice(0, 62), centerX, cursorY + 80);
+    ctx.globalAlpha = 0.72;
+    ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(songLine.slice(0, 62), centerX, metaY + 32);
     ctx.globalAlpha = 1;
   } else {
-    // Clean minimal classic strip footer
+    // Clean minimal classic strip footer with delicate heart flourish + full timestamp
+    const nameY = cursorY + 8;
     ctx.fillStyle = palette.ink;
-    ctx.font = 'italic 400 40px "Instrument Serif", Georgia, serif';
-    ctx.fillText('close apart', centerX, cursorY + 4);
+    ctx.font = 'italic 400 46px "Instrument Serif", Georgia, serif';
+    ctx.fillText('close apart', centerX, nameY);
+    drawCuteHeart(centerX, nameY - 40, 10, heartColor);
+
+    ctx.fillStyle = palette.inkMuted;
+    ctx.font = '400 17px "JetBrains Mono", monospace';
+    ctx.fillText(dateText, centerX, nameY + 34);
 
     const songLine = options.songArtist
-      ? `♪ ${options.songTitle} — ${options.songArtist} · ${dateText}`
-      : `♪ ${options.songTitle} · ${dateText}`;
-    ctx.fillStyle = palette.inkMuted;
-    ctx.font = '400 18px "JetBrains Mono", monospace';
-    ctx.fillText(songLine.slice(0, 68), centerX, cursorY + 42);
+      ? `♪ ${options.songTitle} — ${options.songArtist}`
+      : `♪ ${options.songTitle}`;
+    ctx.fillStyle = palette.ink;
+    ctx.globalAlpha = 0.72;
+    ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(songLine.slice(0, 68), centerX, nameY + 64);
+    ctx.globalAlpha = 1;
   }
 }
 

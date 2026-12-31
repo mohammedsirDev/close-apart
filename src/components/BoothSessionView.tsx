@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   canvasToPngBlob,
   FILTER_PRESETS,
+  formatFullBoothTimestamp,
   renderPhotoStrip,
   STRIP_THEMES,
 } from '../lib/stitch';
@@ -68,6 +69,8 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
   const [swapSides, setSwapSides] = useState(false);
   const [theme, setTheme] = useState<StripTheme>('cream');
   const [sprockets, setSprockets] = useState(false);
+  const [nameA, setNameA] = useState('');
+  const [cityA, setCityA] = useState('');
   const [nameB, setNameB] = useState('');
   const [cityB, setCityB] = useState('');
   const [rendering, setRendering] = useState(false);
@@ -125,6 +128,23 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
       if (printerHandleRef.current === handle) {
         printerHandleRef.current = null;
         setIsPrinting(false);
+        // Gently start the chosen song right after the vintage print ejects
+        const songEl = studioAudioRef.current;
+        if (songEl && !printerMutedRef.current) {
+          const offset = Math.max(0, booth?.song.startSec ?? 0);
+          try {
+            if (Number.isFinite(songEl.duration) && songEl.duration > 1) {
+              songEl.currentTime = Math.min(songEl.duration - 0.5, offset);
+            } else {
+              songEl.currentTime = offset;
+            }
+          } catch {
+            // ignore seek errors
+          }
+          void songEl.play().catch(() => {
+            // Autoplay blocked — user can tap Play song
+          });
+        }
       }
     });
   };
@@ -162,6 +182,8 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
         if (active) {
           setBooth(data);
           setResolvedAudioUrl(data.audioUrl || null);
+          if (data.nameA && data.nameA !== 'First half') setNameA(data.nameA);
+          if (data.cityA && data.cityA !== 'Somewhere') setCityA(data.cityA);
           if (data.nameB) setNameB(data.nameB);
           if (data.cityB) setCityB(data.cityB);
           if (data.photoUrlsB && data.photoUrlsB.length === 4) {
@@ -228,6 +250,17 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
     }
     const el = new Audio(resolvedAudioUrl);
     el.preload = 'auto';
+    let triedProxyFallback = false;
+    const isExternal = /^https:\/\//i.test(resolvedAudioUrl);
+    el.addEventListener('error', () => {
+      if (isExternal && !triedProxyFallback) {
+        triedProxyFallback = true;
+        el.src = `/api/audio-proxy?url=${encodeURIComponent(resolvedAudioUrl)}`;
+        el.load();
+      } else {
+        setStudioPlaying(false);
+      }
+    });
     el.addEventListener('play', () => setStudioPlaying(true));
     el.addEventListener('pause', () => setStudioPlaying(false));
     el.addEventListener('ended', () => setStudioPlaying(false));
@@ -324,6 +357,11 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
     return savedRightUrls;
   }, [framesB, savedRightUrls]);
 
+  const dateLabel = useMemo(() => {
+    if (!booth) return '';
+    return formatFullBoothTimestamp(booth.completedAt || booth.createdAt);
+  }, [booth]);
+
   useEffect(() => {
     if (mode !== 'studio' || !booth || !rightUrls || !stripCanvasRef.current) return;
     let cancelled = false;
@@ -338,12 +376,13 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
           swapSides,
           theme,
           sprockets,
-          nameA: swapSides ? nameB || 'Second half' : booth.nameA,
-          nameB: swapSides ? booth.nameA : nameB || 'Second half',
-          cityA: swapSides ? cityB || 'Your city' : booth.cityA,
-          cityB: swapSides ? booth.cityA : cityB || 'Your city',
+          nameA: swapSides ? nameB || 'Second half' : nameA || booth.nameA,
+          nameB: swapSides ? nameA || booth.nameA : nameB || 'Second half',
+          cityA: swapSides ? cityB || 'Your city' : cityA || booth.cityA,
+          cityB: swapSides ? cityA || booth.cityA : cityB || 'Your city',
           songTitle: booth.song.title,
           songArtist: booth.song.artist,
+          dateLabel,
         });
       } catch (err) {
         if (!cancelled) {
@@ -364,7 +403,7 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
     return () => {
       cancelled = true;
     };
-  }, [mode, booth, rightUrls, filter, swapSides, theme, sprockets, nameB, cityB]);
+  }, [mode, booth, rightUrls, filter, swapSides, theme, sprockets, nameA, cityA, nameB, cityB, dateLabel]);
 
   const handleDownloadPhoto = async () => {
     const canvas = stripCanvasRef.current;
@@ -409,12 +448,13 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
         swapSides,
         theme,
         sprockets,
-        nameA: swapSides ? nameB || 'Second half' : booth.nameA,
-        nameB: swapSides ? booth.nameA : nameB || 'Second half',
-        cityA: swapSides ? cityB || 'Your city' : booth.cityA,
-        cityB: swapSides ? booth.cityA : cityB || 'Your city',
+        nameA: swapSides ? nameB || 'Second half' : nameA || booth.nameA,
+        nameB: swapSides ? nameA || booth.nameA : nameB || 'Second half',
+        cityA: swapSides ? cityB || 'Your city' : cityA || booth.cityA,
+        cityB: swapSides ? cityA || booth.cityA : cityB || 'Your city',
         songTitle: booth.song.title,
         songArtist: booth.song.artist,
+        dateLabel,
         audioUrl: resolvedAudioUrl,
         startSec: booth.song.startSec ?? 0,
         durationSec: booth.song.durationSec,
@@ -573,10 +613,15 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
         <div>
           <p className="font-mono text-xs text-[#E8D5B7]">Darkroom Strip Studio</p>
           <h2 className="mt-1 font-serif text-3xl italic tracking-tight text-[#FAF6EE] sm:text-4xl">
-            {booth.nameA} &amp; {nameB.trim() || 'you'}
+            {nameA.trim() || (booth.nameA !== 'First half' ? booth.nameA : 'you')}
+            <span className="mx-2 text-[#E8A598]" aria-hidden="true">♥</span>
+            {nameB.trim() || 'your love'}
           </h2>
+          <p className="mt-1 font-mono text-[11px] text-[#FAF6EE]/48">
+            {dateLabel}
+          </p>
           <p className="mt-1 text-sm text-[#FAF6EE]/62">
-            {booth.cityA} ↔ {cityB.trim() || 'Your city'}
+            {cityA.trim() || booth.cityA} ↔ {cityB.trim() || 'Your city'}
             <span className="mx-1.5" aria-hidden="true">·</span>
             1 combined high-res PNG
             {savingCompletion && (
@@ -857,35 +902,73 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
             </button>
           </div>
 
-          {/* Optional Name & City B inputs */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="nameB" className="text-xs font-medium text-[#FAF6EE]/78">
-                Your name (optional)
-              </label>
-              <input
-                id="nameB"
-                type="text"
-                maxLength={40}
-                value={nameB}
-                onChange={(e) => setNameB(e.target.value)}
-                placeholder="e.g., Karim"
-                className="h-11 w-full rounded-xl border border-[#FAF6EE]/14 bg-[#0C0C0B] px-3.5 text-sm text-[#FAF6EE] placeholder:text-[#FAF6EE]/35 focus:border-[#E8D5B7]"
-              />
+          {/* Cute Couple Names & Cities (shown live on the strip footer with heart & sparkles) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-[#FAF6EE]/82">
+                Strip names <span className="ml-1 text-[#E8A598]" aria-hidden="true">♥</span>
+              </p>
+              <span className="font-mono text-[11px] text-[#FAF6EE]/45">
+                Live on strip
+              </span>
             </div>
-            <div className="space-y-1.5">
-              <label htmlFor="cityB" className="text-xs font-medium text-[#FAF6EE]/78">
-                Your city (optional)
-              </label>
-              <input
-                id="cityB"
-                type="text"
-                maxLength={40}
-                value={cityB}
-                onChange={(e) => setCityB(e.target.value)}
-                placeholder="e.g., Paris"
-                className="h-11 w-full rounded-xl border border-[#FAF6EE]/14 bg-[#0C0C0B] px-3.5 text-sm text-[#FAF6EE] placeholder:text-[#FAF6EE]/35 focus:border-[#E8D5B7]"
-              />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="nameA" className="text-xs font-medium text-[#FAF6EE]/70">
+                  Left name
+                </label>
+                <input
+                  id="nameA"
+                  type="text"
+                  maxLength={28}
+                  value={nameA}
+                  onChange={(e) => setNameA(e.target.value)}
+                  placeholder="e.g., Maya"
+                  className="h-11 w-full rounded-xl border border-[#FAF6EE]/14 bg-[#0C0C0B] px-3.5 text-sm text-[#FAF6EE] placeholder:text-[#FAF6EE]/35 focus:border-[#E8D5B7]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="nameB" className="text-xs font-medium text-[#FAF6EE]/70">
+                  Right name
+                </label>
+                <input
+                  id="nameB"
+                  type="text"
+                  maxLength={28}
+                  value={nameB}
+                  onChange={(e) => setNameB(e.target.value)}
+                  placeholder="e.g., Karim"
+                  className="h-11 w-full rounded-xl border border-[#FAF6EE]/14 bg-[#0C0C0B] px-3.5 text-sm text-[#FAF6EE] placeholder:text-[#FAF6EE]/35 focus:border-[#E8D5B7]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="cityA" className="text-xs font-medium text-[#FAF6EE]/70">
+                  Left city (optional)
+                </label>
+                <input
+                  id="cityA"
+                  type="text"
+                  maxLength={28}
+                  value={cityA}
+                  onChange={(e) => setCityA(e.target.value)}
+                  placeholder="e.g., Cairo"
+                  className="h-11 w-full rounded-xl border border-[#FAF6EE]/14 bg-[#0C0C0B] px-3.5 text-sm text-[#FAF6EE] placeholder:text-[#FAF6EE]/35 focus:border-[#E8D5B7]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="cityB" className="text-xs font-medium text-[#FAF6EE]/70">
+                  Right city (optional)
+                </label>
+                <input
+                  id="cityB"
+                  type="text"
+                  maxLength={28}
+                  value={cityB}
+                  onChange={(e) => setCityB(e.target.value)}
+                  placeholder="e.g., Paris"
+                  className="h-11 w-full rounded-xl border border-[#FAF6EE]/14 bg-[#0C0C0B] px-3.5 text-sm text-[#FAF6EE] placeholder:text-[#FAF6EE]/35 focus:border-[#E8D5B7]"
+                />
+              </div>
             </div>
           </div>
 

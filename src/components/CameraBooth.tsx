@@ -357,6 +357,17 @@ export function CameraBooth({
     }
     const el = new Audio(audioUrl);
     el.preload = 'auto';
+    let triedProxyFallback = false;
+    const isExternal = /^https:\/\//i.test(audioUrl);
+    el.addEventListener('error', () => {
+      if (isExternal && !triedProxyFallback) {
+        triedProxyFallback = true;
+        el.src = `/api/audio-proxy?url=${encodeURIComponent(audioUrl)}`;
+        el.load();
+      } else {
+        setIsSongPlaying(false);
+      }
+    });
     el.addEventListener('play', () => setIsSongPlaying(true));
     el.addEventListener('pause', () => setIsSongPlaying(false));
     el.addEventListener('ended', () => {

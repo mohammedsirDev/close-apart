@@ -30,16 +30,22 @@ function isSameOriginOrLocalUrl(url: string): boolean {
 }
 
 async function fetchAudioArrayBuffer(audioUrl: string): Promise<ArrayBuffer | null> {
-  try {
-    const targetUrl = isSameOriginOrLocalUrl(audioUrl)
-      ? audioUrl
-      : `/api/audio-proxy?url=${encodeURIComponent(audioUrl)}`;
-    const res = await fetch(targetUrl);
-    if (!res.ok) return null;
-    return await res.arrayBuffer();
-  } catch {
-    return null;
+  const sameOrigin = isSameOriginOrLocalUrl(audioUrl);
+  const candidates = sameOrigin
+    ? [audioUrl]
+    : [`/api/audio-proxy?url=${encodeURIComponent(audioUrl)}`, audioUrl];
+
+  for (const targetUrl of candidates) {
+    try {
+      const res = await fetch(targetUrl);
+      if (!res.ok) continue;
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength > 1000) return buf;
+    } catch {
+      // Try next candidate URL
+    }
   }
+  return null;
 }
 
 function easeOutCubic(t: number): number {
@@ -297,17 +303,29 @@ async function encodeFastStartMp4(
   if (!chosenVideoCodec) return null;
 
   let canEncodeAudio = false;
+  let audioSampleRate = 48000;
   if (audioBuffer && typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined') {
-    try {
-      const audioSupport = await AudioEncoder.isConfigSupported({
-        codec: 'mp4a.40.2',
-        sampleRate: 48000,
-        numberOfChannels: 2,
-        bitrate: 128_000,
-      });
-      canEncodeAudio = Boolean(audioSupport.supported);
-    } catch {
-      canEncodeAudio = false;
+    for (const sr of [48000, 44100]) {
+      try {
+        const audioSupport = await AudioEncoder.isConfigSupported({
+          codec: 'mp4a.40.2',
+          sampleRate: sr,
+          numberOfChannels: 2,
+          bitrate: 128_000,
+        });
+        if (audioSupport.supported) {
+          canEncodeAudio = true;
+          audioSampleRate = sr;
+          break;
+        }
+      } catch {
+        // Try next sample rate
+      }
+    }
+    // Critical: never silently produce a video without the user's song!
+    // Fall back to MediaRecorder (which mixes the live Web Audio stream) if AAC AudioEncoder is unavailable.
+    if (!canEncodeAudio) {
+      return null;
     }
   }
 
@@ -324,7 +342,7 @@ async function encodeFastStartMp4(
       ? {
           audio: {
             codec: 'aac',
-            sampleRate: 48000,
+            sampleRate: audioSampleRate,
             numberOfChannels: 2,
           },
         }
@@ -361,7 +379,7 @@ async function encodeFastStartMp4(
     });
     audioEncoder.configure({
       codec: 'mp4a.40.2',
-      sampleRate: 48000,
+      sampleRate: audioSampleRate,
       numberOfChannels: 2,
       bitrate: 128_000,
     });
@@ -370,7 +388,12 @@ async function encodeFastStartMp4(
   // Encode exact full-length audio track first so WhatsApp sees aligned duration
   if (audioEncoder && audioBuffer) {
     onProgress?.(34, 'Preparing song track…');
-    const exactAudio = await buildExactLengthAudioBuffer(audioBuffer, startSec, totalSec, 48000);
+    const exactAudio = await buildExactLengthAudioBuffer(
+      audioBuffer,
+      startSec,
+      totalSec,
+      audioSampleRate
+    );
     const ch0 = exactAudio.getChannelData(0);
     const ch1 = exactAudio.getChannelData(1);
     const chunkSize = 1024;
@@ -383,10 +406,10 @@ async function encodeFastStartMp4(
       planar.set(ch0.subarray(offset, offset + frames), 0);
       planar.set(ch1.subarray(offset, offset + frames), frames);
 
-      const timestampUs = Math.round((offset / 48000) * 1_000_000);
+      const timestampUs = Math.round((offset / audioSampleRate) * 1_000_000);
       const audioData = new AudioData({
         format: 'f32-planar',
-        sampleRate: 48000,
+        sampleRate: audioSampleRate,
         numberOfFrames: frames,
         numberOfChannels: 2,
         timestamp: timestampUs,
