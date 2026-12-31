@@ -74,4 +74,3 @@ export interface CapturedFrame {
 
 export type FilterPreset = 'film' | 'bw' | 'cool' | 'original';
 export type StripTheme = 'cream' | 'obsidian' | 'blush' | 'silver';
-export type BackdropPreset = 'original' | 'curtain' | 'cream' | 'charcoal' | 'midnight' | 'blush';

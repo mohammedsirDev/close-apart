@@ -1,4 +1,3 @@
-import { BACKDROP_PRESETS } from './background';
 import { renderPhotoStrip, type StitchStripOptions, STRIP_THEMES } from './stitch';
 
 export interface RenderStripVideoOptions extends StitchStripOptions {
@@ -80,7 +79,7 @@ export async function renderPhotoStripVideo(
 
   const format = pickSupportedVideoMime();
 
-  // 1. Pre-render the complete high-resolution photo strip (includes backdrop cutouts, filters, footer)
+  // 1. Pre-render the complete high-resolution photo strip (filters, grain, footer)
   const stripCanvas = document.createElement('canvas');
   await renderPhotoStrip(stripCanvas, options);
 
@@ -136,7 +135,6 @@ export async function renderPhotoStripVideo(
   }
 
   const palette = STRIP_THEMES.find((t) => t.id === options.theme) || STRIP_THEMES[0];
-  const backdropOpt = BACKDROP_PRESETS.find((b) => b.id === (options.backdrop || 'original'));
 
   // Scale full strip neatly inside 9:16 canvas with generous darkroom breathing room
   const maxStripW = W - 96;
@@ -237,9 +235,9 @@ export async function renderPhotoStripVideo(
   const tAllRowsDone = tIntroEnd + 4 * rowDur;
 
   const drawFrame = (elapsedSec: number) => {
-    // Rich darkroom backdrop with subtle warm/curtain ambient glow
+    // Rich darkroom backdrop with subtle warm ambient glow
     const bgGrad = ctx.createRadialGradient(W / 2, H * 0.35, 60, W / 2, H * 0.5, H * 0.72);
-    bgGrad.addColorStop(0, backdropOpt && backdropOpt.kind !== 'none' ? backdropOpt.dark : '#1A1815');
+    bgGrad.addColorStop(0, '#1A1815');
     bgGrad.addColorStop(1, '#090908');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);

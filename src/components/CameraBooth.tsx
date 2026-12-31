@@ -180,83 +180,44 @@ function SeamPoseGuide({
     );
   }
 
-  // Pinky promise — closed hand with an extended hooked pinky meeting the center seam
+  // Blow a kiss (front-facing) — subtle centered open-palm + floating heart cue toward the lens
   return (
-    <>
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-y-0 flex items-center ${
-          isRightSide ? 'left-0 justify-start' : 'right-0 justify-end'
-        }`}
-        style={{ paddingTop: '10%' }}
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 bottom-[10%] flex items-end justify-center"
+    >
+      <svg
+        viewBox="0 0 84 78"
+        fill="none"
+        className="h-16 w-auto opacity-88 drop-shadow-[0_2px_6px_rgba(0,0,0,0.92)] sm:h-[72px]"
       >
-        <svg
-          viewBox="0 0 88 64"
-          fill="none"
-          className={`h-[30%] max-h-[86px] min-h-[48px] w-auto opacity-95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.92)] ${mirror}`}
-        >
-          {/* Wrist */}
-          <path
-            d="M4 35 L14 33 M4 48 L15 47"
-            stroke="#FFFFFF"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-          />
-          {/* Closed hand / fist */}
-          <path
-            d="M14 29 C14 22 22 18 31 20 C38 21 43 26 44 33 L44 45 C43 52 35 56 26 54 C18 52 14 47 14 40 Z"
-            fill="rgba(255,255,255,0.12)"
-            stroke="#FFFFFF"
-            strokeWidth="2.6"
-            strokeLinejoin="round"
-          />
-          {/* Curled finger creases inside the fist */}
-          <path
-            d="M27 22 C30 28 30 34 27 39 M34 24 C37 29 37 35 34 40"
-            stroke="rgba(255,255,255,0.75)"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-          {/* Extended hooked pinky reaching to the center seam */}
-          <path
-            d="M43 34 L69 34 C79 34 84 38 83 44 C82 49 76 50 72 46"
-            stroke="#FFFFFF"
-            strokeWidth="3.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {/* Hook touch-point dot at the seam */}
-          <circle cx="83" cy="40" r="2.8" fill="#FFFFFF" />
-        </svg>
-      </div>
-
-      {showMirrorHint && (
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute inset-y-0 flex items-center opacity-28 ${
-            isRightSide ? 'right-full justify-end' : 'left-full justify-start'
-          }`}
-          style={{ paddingTop: '10%' }}
-        >
-          <svg
-            viewBox="0 0 88 64"
-            fill="none"
-            className={`h-[30%] max-h-[86px] min-h-[48px] w-auto ${
-              isRightSide ? '' : '-scale-x-100'
-            }`}
-          >
-            <path
-              d="M43 44 L69 44 C79 44 84 40 83 34 C82 29 76 28 72 32"
-              stroke="#FFFFFF"
-              strokeWidth="2.8"
-              strokeDasharray="5 4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </div>
-      )}
-    </>
+        {/* Small floating heart toward the front camera */}
+        <path
+          d="M42 18 C42 9 28 8 28 17 C28 24 42 33 42 33 C42 33 56 24 56 17 C56 8 42 9 42 18 Z"
+          fill="rgba(255,255,255,0.22)"
+          stroke="#FFFFFF"
+          strokeWidth="2.4"
+          strokeLinejoin="round"
+        />
+        {/* Upward gentle kiss trail toward lens */}
+        <path
+          d="M42 46 L42 38"
+          stroke="rgba(255,255,255,0.75)"
+          strokeWidth="2"
+          strokeDasharray="3 3"
+          strokeLinecap="round"
+        />
+        {/* Open palm facing up beneath lips */}
+        <path
+          d="M18 58 C24 52 33 49 42 49 C51 49 60 52 66 58 C61 64 52 68 42 68 C32 68 23 64 18 58 Z"
+          fill="rgba(255,255,255,0.14)"
+          stroke="#FFFFFF"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </div>
   );
 }
 

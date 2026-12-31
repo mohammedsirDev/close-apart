@@ -1,5 +1,4 @@
-import type { BackdropPreset, FilterPreset, StripTheme } from '../types';
-import { cutoutPersonToCanvas, drawUnifiedBackdrop } from './background';
+import type { FilterPreset, StripTheme } from '../types';
 
 export interface ThemePalette {
   id: StripTheme;
@@ -264,7 +263,6 @@ export interface StitchStripOptions {
   rightUrls: (string | null)[];
   filter: FilterPreset;
   theme: StripTheme;
-  backdrop?: BackdropPreset;
   swapSides?: boolean;
   sprockets: boolean;
   nameA: string;
@@ -368,29 +366,6 @@ export async function renderPhotoStrip(
     Promise.all([0, 1, 2, 3].map((i) => (rawRightUrls[i] ? loadImageWithCors(rawRightUrls[i]!) : Promise.resolve(null)))),
   ]);
 
-  const activeBackdrop: BackdropPreset = options.backdrop || 'original';
-  const useCustomBackdrop = activeBackdrop !== 'original';
-
-  // Run fast local person cutouts in parallel when using a shared curtain/solid backdrop
-  const [leftSources, rightSources] = useCustomBackdrop
-    ? await Promise.all([
-        Promise.all(
-          leftImgs.map((img, i) =>
-            img && rawLeftUrls[i]
-              ? cutoutPersonToCanvas(img, rawLeftUrls[i]!).then((cut) => cut || img)
-              : Promise.resolve(null)
-          )
-        ),
-        Promise.all(
-          rightImgs.map((img, i) =>
-            img && rawRightUrls[i]
-              ? cutoutPersonToCanvas(img, rawRightUrls[i]!).then((cut) => cut || img)
-              : Promise.resolve(null)
-          )
-        ),
-      ])
-    : [leftImgs, rightImgs];
-
   // Draw the 4 split rows
   const contentLeft = stripX + sideMargin;
   const contentTop = outerPad + topMargin;
@@ -402,16 +377,11 @@ export async function renderPhotoStrip(
     ctx.rect(contentLeft, rowY, pairWidth, frameHeight);
     ctx.clip();
 
-    if (useCustomBackdrop) {
-      // Draw one continuous backdrop across BOTH halves so it looks like the same booth
-      drawUnifiedBackdrop(ctx, contentLeft, rowY, pairWidth, frameHeight, activeBackdrop);
-    } else {
-      ctx.fillStyle = '#0E0E0D';
-      ctx.fillRect(contentLeft, rowY, pairWidth, frameHeight);
-    }
+    ctx.fillStyle = '#0E0E0D';
+    ctx.fillRect(contentLeft, rowY, pairWidth, frameHeight);
 
-    const leftSrc = leftSources[i];
-    const rightSrc = rightSources[i];
+    const leftSrc = leftImgs[i];
+    const rightSrc = rightImgs[i];
 
     // Harmonize both halves together using the exact same canvas filter pipeline
     ctx.filter = preset.cssFilter;
@@ -422,7 +392,7 @@ export async function renderPhotoStrip(
       ctx.clip();
       drawCoverImage(ctx, leftSrc, contentLeft, rowY, halfWidth, frameHeight);
       ctx.restore();
-    } else if (!useCustomBackdrop) {
+    } else {
       ctx.fillStyle = '#0E0E0D';
       ctx.fillRect(contentLeft, rowY, halfWidth, frameHeight);
     }
@@ -441,7 +411,7 @@ export async function renderPhotoStrip(
         frameHeight
       );
       ctx.restore();
-    } else if (!useCustomBackdrop) {
+    } else {
       ctx.fillStyle = '#0E0E0D';
       ctx.fillRect(contentLeft + halfWidth, rowY, pairWidth - halfWidth, frameHeight);
     }
@@ -453,8 +423,8 @@ export async function renderPhotoStrip(
       drawFilmGrain(ctx, contentLeft, rowY, pairWidth, frameHeight, options.filter === 'bw' ? 0.09 : 0.06);
     }
 
-    // Ultra-subtle center seam hairline (even softer on shared curtain/solid backdrops)
-    ctx.fillStyle = useCustomBackdrop ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.14)';
+    // Ultra-subtle center seam hairline
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
     ctx.fillRect(contentLeft + halfWidth, rowY, 1, frameHeight);
 
     ctx.restore();

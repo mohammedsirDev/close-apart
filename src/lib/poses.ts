@@ -1,5 +1,5 @@
 export interface PosePrompt {
-  id: 'heart' | 'peace' | 'lean' | 'pinky';
+  id: 'heart' | 'peace' | 'lean' | 'kiss';
   label: string;
   shortTip: string;
   cueA: string;
@@ -29,11 +29,11 @@ export const POSE_PROMPTS: [PosePrompt, PosePrompt, PosePrompt, PosePrompt] = [
     cueB: 'Lean your head and shoulder gently toward the left line so you meet.',
   },
   {
-    id: 'pinky',
-    label: 'Pinky promise',
-    shortTip: 'Hook your pinky to the center line',
-    cueA: 'Reach one hand in and hook your pinky finger against the center line.',
-    cueB: 'Hook your pinky against the center line to link together.',
+    id: 'kiss',
+    label: 'Blow a kiss',
+    shortTip: 'Blow a kiss straight at the camera',
+    cueA: 'Look straight at the lens and blow a kiss toward the front camera.',
+    cueB: 'Face the camera and blow a kiss right back at the lens.',
   },
 ];
 
@@ -41,5 +41,5 @@ export const POSE_EXAMPLE_IMAGES: [string, string, string, string] = [
   '/src/assets/images/pose_example_heart_1798746573119.jpg',
   '/src/assets/images/pose_example_peace_1798746575047.jpg',
   '/src/assets/images/pose_example_lean_1798746573342.jpg',
-  '/src/assets/images/pose_example_pinky_1798758006077.jpg',
+  '/src/assets/images/pose_kiss_front_match_1798758811149.jpg',
 ];
