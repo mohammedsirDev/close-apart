@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Check,
   Download,
   Loader2,
@@ -9,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { BACKDROP_PRESETS } from '../lib/background';
 import {
   canvasToPngBlob,
   FILTER_PRESETS,
@@ -16,6 +18,7 @@ import {
   STRIP_THEMES,
 } from '../lib/stitch';
 import type {
+  BackdropPreset,
   BoothResponse,
   CapturedFrame,
   FilterPreset,
@@ -47,6 +50,8 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
   // Darkroom Strip Studio controls
   const stripCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [filter, setFilter] = useState<FilterPreset>('bw');
+  const [backdrop, setBackdrop] = useState<BackdropPreset>('curtain');
+  const [swapSides, setSwapSides] = useState(false);
   const [theme, setTheme] = useState<StripTheme>('cream');
   const [sprockets, setSprockets] = useState(false);
   const [nameB, setNameB] = useState('');
@@ -198,12 +203,14 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
           leftUrls: booth.photoUrls,
           rightUrls,
           filter,
+          backdrop,
+          swapSides,
           theme,
           sprockets,
-          nameA: booth.nameA,
-          nameB: nameB || 'Second half',
-          cityA: booth.cityA,
-          cityB: cityB || 'Your city',
+          nameA: swapSides ? nameB || 'Second half' : booth.nameA,
+          nameB: swapSides ? booth.nameA : nameB || 'Second half',
+          cityA: swapSides ? cityB || 'Your city' : booth.cityA,
+          cityB: swapSides ? booth.cityA : cityB || 'Your city',
           songTitle: booth.song.title,
           songArtist: booth.song.artist,
         });
@@ -221,7 +228,7 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
     return () => {
       cancelled = true;
     };
-  }, [mode, booth, rightUrls, filter, theme, sprockets, nameB, cityB]);
+  }, [mode, booth, rightUrls, filter, backdrop, swapSides, theme, sprockets, nameB, cityB]);
 
   const handleDownloadPhoto = async () => {
     const canvas = stripCanvasRef.current;
@@ -385,7 +392,7 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
           <p className="mt-1 text-sm text-[#FAF6EE]/62">
             {booth.cityA} ↔ {cityB.trim() || 'Your city'}
             <span className="mx-1.5" aria-hidden="true">·</span>
-            1080px high-resolution PNG
+            1 combined high-res PNG
           </p>
         </div>
 
@@ -411,6 +418,18 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
           )}
           <button
             type="button"
+            onClick={() => setSwapSides((v) => !v)}
+            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              swapSides
+                ? 'border-[#E8D5B7] bg-[#E8D5B7]/14 text-[#E8D5B7]'
+                : 'border-[#FAF6EE]/16 text-[#FAF6EE]/82 hover:border-[#E8D5B7] hover:text-[#FAF6EE]'
+            }`}
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+            Swap sides
+          </button>
+          <button
+            type="button"
             onClick={() => setMode('shoot')}
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#FAF6EE]/16 px-4 py-2 text-xs font-medium text-[#FAF6EE]/82 transition-colors hover:border-[#E8D5B7] hover:text-[#FAF6EE] whitespace-nowrap shrink-0"
           >
@@ -431,8 +450,13 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
               aria-label="Rendered collaborative photo strip preview"
             />
             {rendering && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 backdrop-blur-[2px]">
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/45 px-4 text-center backdrop-blur-[2px]">
                 <Loader2 className="h-6 w-6 animate-spin text-[#E8D5B7]" aria-hidden="true" />
+                {backdrop !== 'original' && (
+                  <span className="font-mono text-[11px] text-[#FAF6EE]/85">
+                    Matching booth backdrop…
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -443,6 +467,40 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
 
         {/* Studio Controls */}
         <div className="space-y-6 rounded-2xl border border-[#FAF6EE]/12 bg-[#141412] p-5 sm:p-6 lg:col-span-6">
+          {/* Shared Same-Place Backdrop Picker */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-[#FAF6EE]/82">
+                Shared backdrop
+              </p>
+              <span className="font-mono text-[11px] text-[#FAF6EE]/45">
+                {backdrop === 'original' ? 'Separate rooms' : 'Same photo booth wall'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {BACKDROP_PRESETS.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setBackdrop(b.id)}
+                  aria-pressed={backdrop === b.id}
+                  className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    backdrop === b.id
+                      ? 'border-[#E8D5B7] bg-[#FAF6EE]/10 text-[#FAF6EE]'
+                      : 'border-[#FAF6EE]/12 bg-[#0C0C0B] text-[#FAF6EE]/70 hover:border-[#FAF6EE]/30'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/25"
+                    style={{ background: b.swatch }}
+                  />
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Lighting-Harmonizer Filters */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">

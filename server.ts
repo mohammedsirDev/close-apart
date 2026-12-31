@@ -3,6 +3,7 @@ import express, { type Request, type Response } from 'express';
 import multer from 'multer';
 import dns from 'node:dns';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import {
   deleteBooth,
@@ -681,10 +682,15 @@ const app = createApiApp();
 export default app;
 
 async function startServer() {
+  const httpServer = http.createServer(app);
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -705,7 +711,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`close apart server running on http://localhost:${PORT} (storage: ${getStorageMode()})`);
   });
 }

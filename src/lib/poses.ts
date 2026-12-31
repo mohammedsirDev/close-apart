@@ -36,3 +36,10 @@ export const POSE_PROMPTS: [PosePrompt, PosePrompt, PosePrompt, PosePrompt] = [
     cueB: 'Hold one hand near your lips and blow a kiss toward the left seam.',
   },
 ];
+
+export const POSE_EXAMPLE_IMAGES: [string, string, string, string] = [
+  '/src/assets/images/pose_example_heart_1798746573119.jpg',
+  '/src/assets/images/pose_example_peace_1798746575047.jpg',
+  '/src/assets/images/pose_example_lean_1798746573342.jpg',
+  '/src/assets/images/pose_example_kiss_1798750058571.jpg',
+];
