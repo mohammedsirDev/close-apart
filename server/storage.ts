@@ -5,12 +5,10 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { del, get, list, put } from '@vercel/blob';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-
-// MOCKED @vercel/blob — in-memory store, data lost on container restart
-const mockBlobStore = new Map<string, { buffer: Buffer; contentType: string; url: string }>();
 
 export const BOOTH_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
 export const ALLOWED_FILE_REGEX = /^(data\.json|a[1-4]\.webp|sound[1-4]?\.wav)$/;
@@ -53,7 +51,28 @@ function getBlobStoreId(): string {
   return process.env.BLOB_STORE_ID?.trim() || '';
 }
 
-function isBlobConfigured(): boolean {
+function getBlobAuthOptions(): { token?: string; storeId?: string } {
+  const token = getBlobToken();
+  const storeId = getBlobStoreId();
+  return {
+    ...(token ? { token } : {}),
+    ...(storeId ? { storeId } : {}),
+  };
+}
+
+let cachedBlobAccess: 'public' | 'private' | null = null;
+
+function getConfiguredBlobAccess(): 'public' | 'private' {
+  if (cachedBlobAccess) return cachedBlobAccess;
+  return process.env.BLOB_ACCESS?.trim().toLowerCase() === 'private' ? 'private' : 'public';
+}
+
+function isBlobAccessMismatch(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /public access.*private|private access.*public|access.*does not match/i.test(msg);
+}
+
+export function isBlobConfigured(): boolean {
   return Boolean(getBlobToken() || getBlobStoreId());
 }
 
@@ -171,12 +190,33 @@ export async function putBoothFile(
   }
 
   if (isBlobConfigured()) {
+    const auth = getBlobAuthOptions();
     const key = objectKey(id, name);
-    mockBlobStore.set(key, {
-      buffer: Buffer.from(body),
-      contentType: mime,
-      url: getBoothFileUrl(id, name),
-    });
+    const cacheControlMaxAge = name === 'data.json' ? 0 : 604800;
+    const access = getConfiguredBlobAccess();
+    try {
+      await put(key, body, {
+        access,
+        ...auth,
+        contentType: mime,
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        cacheControlMaxAge,
+      });
+      cachedBlobAccess = access;
+    } catch (err) {
+      if (!isBlobAccessMismatch(err)) throw err;
+      const fallbackAccess = access === 'public' ? 'private' : 'public';
+      await put(key, body, {
+        access: fallbackAccess,
+        ...auth,
+        contentType: mime,
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        cacheControlMaxAge,
+      });
+      cachedBlobAccess = fallbackAccess;
+    }
     return;
   }
 
@@ -219,12 +259,37 @@ export async function getBoothFile(
   }
 
   if (isBlobConfigured()) {
-    const entry = mockBlobStore.get(objectKey(id, name));
-    if (!entry) return null;
-    return {
-      buffer: entry.buffer,
-      contentType: entry.contentType || getContentTypeForFile(name),
+    const auth = getBlobAuthOptions();
+    const key = objectKey(id, name);
+    const access = getConfiguredBlobAccess();
+    const readWithAccess = async (mode: 'public' | 'private') => {
+      const result = await get(key, {
+        access: mode,
+        ...auth,
+        useCache: name !== 'data.json',
+      });
+      if (!result || result.statusCode !== 200 || !result.stream) return null;
+      const ab = await new Response(result.stream).arrayBuffer();
+      return {
+        buffer: Buffer.from(ab),
+        contentType: result.blob.contentType || getContentTypeForFile(name),
+      };
     };
+    try {
+      const data = await readWithAccess(access);
+      cachedBlobAccess = access;
+      return data;
+    } catch (err) {
+      if (!isBlobAccessMismatch(err)) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/not found|404/i.test(msg)) return null;
+        throw err;
+      }
+      const fallbackAccess = access === 'public' ? 'private' : 'public';
+      const data = await readWithAccess(fallbackAccess);
+      cachedBlobAccess = fallbackAccess;
+      return data;
+    }
   }
 
   try {
@@ -277,15 +342,17 @@ export async function deleteBooth(id: string): Promise<boolean> {
   }
 
   if (isBlobConfigured()) {
+    const auth = getBlobAuthOptions();
     const prefix = `booths/${id}/`;
-    let deleted = false;
-    for (const key of Array.from(mockBlobStore.keys())) {
-      if (key.startsWith(prefix)) {
-        mockBlobStore.delete(key);
-        deleted = true;
-      }
+    const listed = await list({ prefix, ...auth });
+    if (listed.blobs.length === 0) {
+      return false;
     }
-    return deleted;
+    await del(
+      listed.blobs.map((b) => b.url),
+      { ...auth }
+    );
+    return true;
   }
 
   const boothDir = resolveLocalBoothDir(id);

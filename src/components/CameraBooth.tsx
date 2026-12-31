@@ -180,47 +180,83 @@ function SeamPoseGuide({
     );
   }
 
-  // Blow a kiss — clear open cupped hand with soft kiss trail + heart heading toward the center seam
+  // Pinky promise — closed hand with an extended hooked pinky meeting the center seam
   return (
-    <div
-      aria-hidden="true"
-      className={`pointer-events-none absolute inset-y-0 flex items-center ${
-        isRightSide ? 'left-2 justify-start' : 'right-2 justify-end'
-      }`}
-      style={{ paddingTop: '6%' }}
-    >
-      <svg
-        viewBox="0 0 92 84"
-        fill="none"
-        className={`h-[38%] max-h-[104px] min-h-[58px] w-auto opacity-92 drop-shadow-[0_2px_6px_rgba(0,0,0,0.92)] ${mirror}`}
+    <>
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-y-0 flex items-center ${
+          isRightSide ? 'left-0 justify-start' : 'right-0 justify-end'
+        }`}
+        style={{ paddingTop: '10%' }}
       >
-        {/* Cupped hand blowing a kiss toward the center seam */}
-        <path
-          d="M10 66 C14 55 24 47 36 47 C42 47 47 49 51 53 C46 56 42 57 36 58 L46 61 C42 66 30 72 16 72 C11 72 8 70 10 66 Z"
-          fill="rgba(255,255,255,0.14)"
-          stroke="#FFFFFF"
-          strokeWidth="2.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        {/* Kiss breeze trail toward center line */}
-        <path
-          d="M52 44 C56 40 60 36 65 32"
-          stroke="rgba(255,255,255,0.75)"
-          strokeWidth="2"
-          strokeDasharray="3 4"
-          strokeLinecap="round"
-        />
-        {/* Floating heart heading into the seam */}
-        <path
-          d="M76 28 C76 20 66 19 66 26 C66 31 76 38 76 38 C76 38 86 31 86 26 C86 19 76 20 76 28 Z"
-          fill="rgba(255,255,255,0.28)"
-          stroke="#FFFFFF"
-          strokeWidth="2.4"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </div>
+        <svg
+          viewBox="0 0 88 64"
+          fill="none"
+          className={`h-[30%] max-h-[86px] min-h-[48px] w-auto opacity-95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.92)] ${mirror}`}
+        >
+          {/* Wrist */}
+          <path
+            d="M4 35 L14 33 M4 48 L15 47"
+            stroke="#FFFFFF"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+          />
+          {/* Closed hand / fist */}
+          <path
+            d="M14 29 C14 22 22 18 31 20 C38 21 43 26 44 33 L44 45 C43 52 35 56 26 54 C18 52 14 47 14 40 Z"
+            fill="rgba(255,255,255,0.12)"
+            stroke="#FFFFFF"
+            strokeWidth="2.6"
+            strokeLinejoin="round"
+          />
+          {/* Curled finger creases inside the fist */}
+          <path
+            d="M27 22 C30 28 30 34 27 39 M34 24 C37 29 37 35 34 40"
+            stroke="rgba(255,255,255,0.75)"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          {/* Extended hooked pinky reaching to the center seam */}
+          <path
+            d="M43 34 L69 34 C79 34 84 38 83 44 C82 49 76 50 72 46"
+            stroke="#FFFFFF"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Hook touch-point dot at the seam */}
+          <circle cx="83" cy="40" r="2.8" fill="#FFFFFF" />
+        </svg>
+      </div>
+
+      {showMirrorHint && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-y-0 flex items-center opacity-28 ${
+            isRightSide ? 'right-full justify-end' : 'left-full justify-start'
+          }`}
+          style={{ paddingTop: '10%' }}
+        >
+          <svg
+            viewBox="0 0 88 64"
+            fill="none"
+            className={`h-[30%] max-h-[86px] min-h-[48px] w-auto ${
+              isRightSide ? '' : '-scale-x-100'
+            }`}
+          >
+            <path
+              d="M43 44 L69 44 C79 44 84 40 83 34 C82 29 76 28 72 32"
+              stroke="#FFFFFF"
+              strokeWidth="2.8"
+              strokeDasharray="5 4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      )}
+    </>
   );
 }
 

@@ -4,6 +4,7 @@ import express from "express";
 import multer from "multer";
 import dns from "node:dns";
 import fs2 from "node:fs";
+import http from "node:http";
 import path2 from "node:path";
 
 // server/storage.ts
@@ -525,6 +526,53 @@ function createApiApp() {
       res.status(502).json({ error: "Could not reach the song catalog. Try uploading an audio or video clip instead." });
     }
   });
+  const ALLOWED_AUDIO_SUFFIXES = [".dzcdn.net", ".deezer.com", ".itunes.apple.com", ".mzstatic.com"];
+  app2.get("/api/audio-proxy", async (req, res) => {
+    const rawUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
+    if (!rawUrl) {
+      res.status(400).json({ error: "Missing audio URL." });
+      return;
+    }
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      res.status(400).json({ error: "Invalid audio URL." });
+      return;
+    }
+    const host = parsed.hostname.toLowerCase();
+    const isAllowed = parsed.protocol === "https:" && ALLOWED_AUDIO_SUFFIXES.some((suffix) => host === suffix.slice(1) || host.endsWith(suffix));
+    if (!isAllowed) {
+      res.status(403).json({ error: "Audio host not allowed." });
+      return;
+    }
+    try {
+      const upstream = await fetch(parsed.toString(), {
+        headers: { Accept: "audio/*,*/*;q=0.8" },
+        signal: AbortSignal.timeout(12e3)
+      });
+      if (!upstream.ok) {
+        res.status(upstream.status === 404 ? 404 : 502).json({ error: "Audio preview unavailable." });
+        return;
+      }
+      const contentType = upstream.headers.get("content-type") || "audio/mpeg";
+      const arrayBuf = await upstream.arrayBuffer();
+      if (arrayBuf.byteLength > 10 * 1024 * 1024) {
+        res.status(413).json({ error: "Audio preview is too large." });
+        return;
+      }
+      const buf = Buffer.from(arrayBuf);
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Content-Length", String(buf.length));
+      res.setHeader("Cache-Control", "public, max-age=300");
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.end(buf);
+    } catch (err) {
+      console.warn(`[audio-proxy] Failed: ${describeFetchError(err)}`);
+      res.status(502).json({ error: "Could not fetch audio preview." });
+    }
+  });
   app2.post(
     "/api/booth",
     (req, res, next) => {
@@ -853,10 +901,14 @@ function createApiApp() {
 var app = createApiApp();
 var server_default = app;
 async function startServer() {
+  const httpServer = http.createServer(app);
   if (!isProduction) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: { server: httpServer }
+      },
       appType: "spa"
     });
     app.use(vite.middlewares);
@@ -876,7 +928,7 @@ async function startServer() {
       }
     });
   }
-  app.listen(PORT, "0.0.0.0", () => {
+  httpServer.listen(PORT, "0.0.0.0", () => {
     console.log(`close apart server running on http://localhost:${PORT} (storage: ${getStorageMode()})`);
   });
 }
