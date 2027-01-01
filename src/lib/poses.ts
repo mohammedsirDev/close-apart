@@ -1,5 +1,5 @@
 export interface PosePrompt {
-  id: 'heart' | 'peace' | 'lean' | 'kiss';
+  id: 'heart' | 'fingerheart' | 'lean' | 'kiss';
   label: string;
   shortTip: string;
   cueA: string;
@@ -15,11 +15,11 @@ export const POSE_PROMPTS: [PosePrompt, PosePrompt, PosePrompt, PosePrompt] = [
     cueB: 'Curve your hand against the seam to close the heart.',
   },
   {
-    id: 'peace',
-    label: 'Peace sign',
-    shortTip: 'Hold a clear V sign next to your face',
-    cueA: 'Raise a clear peace sign beside your cheek and smile.',
-    cueB: 'Match with a peace sign beside your cheek on your side.',
+    id: 'fingerheart',
+    label: 'Finger heart',
+    shortTip: 'Cross thumb & index into a tiny heart',
+    cueA: 'Make a cute Korean finger heart beside your cheek and smile.',
+    cueB: 'Match with a Korean finger heart on your side.',
   },
   {
     id: 'lean',
@@ -39,7 +39,7 @@ export const POSE_PROMPTS: [PosePrompt, PosePrompt, PosePrompt, PosePrompt] = [
 
 export const POSE_EXAMPLE_IMAGES: [string, string, string, string] = [
   '/src/assets/images/pose_example_heart_1798746573119.jpg',
-  '/src/assets/images/pose_example_peace_1798746575047.jpg',
+  '/src/assets/images/pose_korean_finger_heart_1798807672786.jpg',
   '/src/assets/images/pose_example_lean_1798746573342.jpg',
   '/src/assets/images/pose_kiss_front_match_1798758811149.jpg',
 ];

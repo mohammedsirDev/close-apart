@@ -120,7 +120,7 @@ function SeamPoseGuide({
     );
   }
 
-  if (pose === 'peace') {
+  if (pose === 'fingerheart') {
     return (
       <div
         aria-hidden="true"
@@ -129,17 +129,41 @@ function SeamPoseGuide({
         }`}
       >
         <svg
-          viewBox="0 0 56 76"
+          viewBox="0 0 60 80"
           fill="none"
-          className={`h-[32%] max-h-[82px] min-h-[48px] w-auto opacity-88 drop-shadow-[0_1px_6px_rgba(0,0,0,0.92)] ${mirror}`}
+          className={`h-[34%] max-h-[86px] min-h-[50px] w-auto opacity-90 drop-shadow-[0_1px_6px_rgba(0,0,0,0.92)] ${mirror}`}
         >
+          {/* Tiny floating heart above crossed fingertips */}
           <path
-            d="M21 37 L13 11 C11 7 17 6 19 10 L27 31 L33 9 C35 5 41 7 39 11 L33 36 C39 36 43 41 42 49 L39 60 C37 67 30 70 23 69 C16 68 12 63 13 55 L14 43 C15 39 18 37 21 37 Z"
-            fill="rgba(255,255,255,0.10)"
+            d="M30 16 C30 9 20 8 20 14.5 C20 19.5 30 25.5 30 25.5 C30 25.5 40 19.5 40 14.5 C40 8 30 9 30 16 Z"
+            fill="rgba(255,255,255,0.28)"
             stroke="#FFFFFF"
-            strokeWidth="2.6"
+            strokeWidth="2.1"
+            strokeLinejoin="round"
+          />
+          {/* Crossed index finger & thumb forming a Korean finger heart */}
+          <path
+            d="M20 42 L26 28 C27.5 25 32 26.5 31 30 L27.5 40"
+            fill="rgba(255,255,255,0.12)"
+            stroke="#FFFFFF"
+            strokeWidth="2.5"
             strokeLinecap="round"
             strokeLinejoin="round"
+          />
+          <path
+            d="M40 42 L31.5 30.5 C29.5 28 33 25 35.5 27.5 L44 38 C46.5 41 47 46 45.5 52 L42 63 C40 69 34 72 27 71 C19.5 70 15 65 15.5 57 L16.5 47 C17 42.5 20.5 40 25 41 L32 42.5"
+            fill="rgba(255,255,255,0.10)"
+            stroke="#FFFFFF"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Subtle curled fingers */}
+          <path
+            d="M22 49 C25 48 29 48.5 31 50.5 M22 55.5 C25.5 54.5 29.5 55 31.5 57"
+            stroke="rgba(255,255,255,0.72)"
+            strokeWidth="2"
+            strokeLinecap="round"
           />
         </svg>
       </div>
