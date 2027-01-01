@@ -65,16 +65,15 @@ export function VideoExportModal({
       <div className="relative flex max-h-[92dvh] w-full max-w-md flex-col gap-4 overflow-y-auto rounded-2xl border border-[#FAF6EE]/14 bg-[#141412] p-5 text-[#FAF6EE] shadow-[0_32px_90px_rgba(0,0,0,0.8)]">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-wider text-[#E8D5B7]">
-              9:16 Video Ready · {video.extension.toUpperCase()}
-            </p>
-            <h3 className="mt-0.5 font-serif text-2xl italic leading-tight text-[#FAF6EE]">
-              Your strip with music
+            <h3 className="font-serif text-2xl italic leading-tight text-[#FAF6EE]">
+              Your strip video
             </h3>
-            <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[#FAF6EE]/65">
-              <Music className="h-3 w-3 text-[#E8D5B7]" aria-hidden="true" />
-              {video.hasAudio ? `Includes "${songTitle}"` : 'Video saved without audio preview'}
-            </p>
+            {video.hasAudio && (
+              <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-[#FAF6EE]/65">
+                <Music className="h-3 w-3 text-[#E8D5B7]" aria-hidden="true" />
+                {songTitle}
+              </p>
+            )}
           </div>
           <button
             type="button"

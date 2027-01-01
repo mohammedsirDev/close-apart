@@ -59,8 +59,6 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
     null,
   ]);
   const [savedRightUrls, setSavedRightUrls] = useState<[string, string, string, string] | null>(null);
-  const [savingCompletion, setSavingCompletion] = useState(false);
-  const [completionSaved, setCompletionSaved] = useState(false);
   const [completionError, setCompletionError] = useState<string | null>(null);
 
   // Darkroom Strip Studio controls
@@ -188,7 +186,6 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
           if (data.cityB) setCityB(data.cityB);
           if (data.photoUrlsB && data.photoUrlsB.length === 4) {
             setSavedRightUrls(data.photoUrlsB);
-            setCompletionSaved(true);
             setMode('studio');
           }
         }
@@ -304,9 +301,7 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
     framesToSave: (CapturedFrame | null)[]
   ) => {
     if (framesToSave.some((f) => !f)) return;
-    setSavingCompletion(true);
     setCompletionError(null);
-    setCompletionSaved(false);
     try {
       const formData = new FormData();
       for (let i = 0; i < 4; i++) {
@@ -334,14 +329,11 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
         );
         return;
       }
-      setCompletionSaved(true);
       if (data.photoUrlsB) {
         setSavedRightUrls(data.photoUrlsB);
       }
     } catch {
       setCompletionError('Could not sync your photos to the shared link.');
-    } finally {
-      setSavingCompletion(false);
     }
   };
 
@@ -357,10 +349,27 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
     return savedRightUrls;
   }, [framesB, savedRightUrls]);
 
-  const dateLabel = useMemo(() => {
-    if (!booth) return '';
-    return formatFullBoothTimestamp(booth.completedAt || booth.createdAt);
-  }, [booth]);
+  // Always use the user's own phone/laptop local clock & timezone
+  const [stripLocalTime, setStripLocalTime] = useState<string>(() =>
+    formatFullBoothTimestamp(new Date())
+  );
+  const [liveLocalTime, setLiveLocalTime] = useState<string>(() =>
+    formatFullBoothTimestamp(new Date())
+  );
+
+  useEffect(() => {
+    if (mode !== 'studio') return;
+    // Stamp fresh local device time right when the strip enters the studio
+    const nowLabel = formatFullBoothTimestamp(new Date());
+    setStripLocalTime(nowLabel);
+    setLiveLocalTime(nowLabel);
+    const id = window.setInterval(() => {
+      setLiveLocalTime(formatFullBoothTimestamp(new Date()));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [mode]);
+
+  const dateLabel = stripLocalTime;
 
   useEffect(() => {
     if (mode !== 'studio' || !booth || !rightUrls || !stripCanvasRef.current) return;
@@ -611,31 +620,16 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
     <div className="animate-fade-up space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-xs text-[#E8D5B7]">Darkroom Strip Studio</p>
-          <h2 className="mt-1 font-serif text-3xl italic tracking-tight text-[#FAF6EE] sm:text-4xl">
+          <h2 className="font-serif text-3xl italic tracking-tight text-[#FAF6EE] sm:text-4xl">
             {nameA.trim() || (booth.nameA !== 'First half' ? booth.nameA : 'you')}
             <span className="mx-2 text-[#E8A598]" aria-hidden="true">♥</span>
             {nameB.trim() || 'your love'}
           </h2>
           <p className="mt-1 font-mono text-[11px] text-[#FAF6EE]/48">
-            {dateLabel}
+            {liveLocalTime}
           </p>
           <p className="mt-1 text-sm text-[#FAF6EE]/62">
             {cityA.trim() || booth.cityA} ↔ {cityB.trim() || 'Your city'}
-            <span className="mx-1.5" aria-hidden="true">·</span>
-            1 combined high-res PNG
-            {savingCompletion && (
-              <>
-                <span className="mx-1.5" aria-hidden="true">·</span>
-                <span className="text-[#E8D5B7]">Syncing to shared link…</span>
-              </>
-            )}
-            {!savingCompletion && completionSaved && (
-              <>
-                <span className="mx-1.5" aria-hidden="true">·</span>
-                <span className="text-[#E8D5B7]/85">Both partners can download</span>
-              </>
-            )}
           </p>
           {completionError && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#E8A598]">
@@ -645,7 +639,7 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
                 onClick={() => void uploadPartnerFrames(booth.id, framesB)}
                 className="underline underline-offset-2 hover:text-[#FAF6EE]"
               >
-                Retry sync
+                Retry
               </button>
             </div>
           )}
@@ -819,16 +813,9 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
 
         {/* Studio Controls */}
         <div className="space-y-6 rounded-2xl border border-[#FAF6EE]/12 bg-[#141412] p-5 sm:p-6 lg:col-span-6">
-          {/* Lighting-Harmonizer Filters */}
+          {/* Filter */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-[#FAF6EE]/82">
-                Lighting harmonizer
-              </p>
-              <span className="font-mono text-[11px] text-[#FAF6EE]/45">
-                Blends both halves
-              </span>
-            </div>
+            <p className="text-xs font-medium text-[#FAF6EE]/82">Filter</p>
             <div className="grid grid-cols-4 gap-2">
               {FILTER_PRESETS.map((preset) => (
                 <button
@@ -902,16 +889,11 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
             </button>
           </div>
 
-          {/* Cute Couple Names & Cities (shown live on the strip footer with heart & sparkles) */}
+          {/* Couple Names & Cities */}
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-[#FAF6EE]/82">
-                Strip names <span className="ml-1 text-[#E8A598]" aria-hidden="true">♥</span>
-              </p>
-              <span className="font-mono text-[11px] text-[#FAF6EE]/45">
-                Live on strip
-              </span>
-            </div>
+            <p className="text-xs font-medium text-[#FAF6EE]/82">
+              Strip names <span className="ml-1 text-[#E8A598]" aria-hidden="true">♥</span>
+            </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label htmlFor="nameA" className="text-xs font-medium text-[#FAF6EE]/70">
@@ -1077,7 +1059,7 @@ export function BoothSessionView({ boothId, onGoHome }: BoothSessionViewProps) {
                 className="inline-flex items-center gap-1.5 text-xs text-[#FAF6EE]/48 transition-colors hover:text-[#E8A598]"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Delete photos from server immediately
+                Delete this strip
               </button>
             )}
           </div>
