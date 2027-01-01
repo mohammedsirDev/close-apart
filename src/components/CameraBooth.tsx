@@ -760,24 +760,33 @@ export function CameraBooth({
                     </div>
                   )
                 ) : showExample ? (
-                  <div className="relative h-full w-full overflow-hidden bg-[#0E0E0D]">
+                  <div className="relative flex h-full w-full flex-col items-center justify-center gap-3 overflow-hidden bg-[#0E0E0D] p-3">
+                    {/* Subtle blurred ambient backdrop so the right panel feels warm and cohesive */}
                     <img
                       src={POSE_EXAMPLE_IMAGES[targetIdx]}
-                      alt={`Example pose ${targetIdx + 1}: ${activePrompt.label}`}
-                      className="h-full w-full object-cover opacity-80"
-                    />
-                    <div
+                      alt=""
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/35"
+                      className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-20 blur-md"
                     />
-                    <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-center justify-between gap-2">
-                      <span className="rounded-sm bg-black/65 px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[#FAF6EE] backdrop-blur-sm">
-                        Example · 0{targetIdx + 1}
-                      </span>
+                    <span className="relative z-10 rounded-sm bg-black/65 px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[#FAF6EE] backdrop-blur-sm">
+                      Example · 0{targetIdx + 1}
+                    </span>
+                    {/* Full uncropped 16:9 split example photo showing BOTH people clearly */}
+                    <div className="relative z-10 w-full overflow-hidden rounded-sm border border-white/25 bg-black shadow-[0_12px_30px_rgba(0,0,0,0.65)]">
+                      <img
+                        src={POSE_EXAMPLE_IMAGES[targetIdx]}
+                        alt={`Example pose ${targetIdx + 1}: ${activePrompt.label}`}
+                        className="block aspect-[16/9] w-full object-contain"
+                      />
                     </div>
-                    <p className="pointer-events-none absolute inset-x-2.5 bottom-2.5 text-[11px] font-medium leading-snug text-[#FAF6EE] drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
-                      {activePrompt.label} — {activePrompt.shortTip}
-                    </p>
+                    <div className="relative z-10 px-1 text-center">
+                      <p className="text-xs font-semibold leading-tight text-[#FAF6EE] drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
+                        {activePrompt.label}
+                      </p>
+                      <p className="mt-1 text-[11px] leading-snug text-[#FAF6EE]/75 drop-shadow-[0_1px_4px_rgba(0,0,0,0.9)]">
+                        {activePrompt.shortTip}
+                      </p>
+                    </div>
                   </div>
                 ) : (
                   <div className="flex h-full w-full items-center justify-center bg-[#0E0E0D] px-3 text-center">
@@ -815,12 +824,12 @@ export function CameraBooth({
 
                 {/* User B compact real example reference card inside camera screen */}
                 {role === 'B' && showExample && !allCaptured && (
-                  <div className="pointer-events-none absolute right-2 top-2 z-20 w-[34%] max-w-[132px] overflow-hidden rounded-sm border border-white/40 bg-black/75 shadow-[0_8px_24px_rgba(0,0,0,0.65)]">
-                    <div className="aspect-[16/9] w-full overflow-hidden">
+                  <div className="pointer-events-none absolute right-2 top-2 z-20 w-[44%] max-w-[168px] overflow-hidden rounded-sm border border-white/40 bg-black/85 shadow-[0_8px_24px_rgba(0,0,0,0.65)]">
+                    <div className="aspect-[16/9] w-full overflow-hidden bg-black">
                       <img
                         src={POSE_EXAMPLE_IMAGES[targetIdx]}
                         alt={`Example pose ${targetIdx + 1}: ${activePrompt.label}`}
-                        className="h-full w-full object-cover"
+                        className="h-full w-full object-contain"
                       />
                     </div>
                     <p className="truncate px-1.5 py-0.5 text-center font-mono text-[9px] font-medium uppercase tracking-wide text-[#FAF6EE]">
